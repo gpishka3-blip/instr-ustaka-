@@ -2040,8 +2040,7 @@ private fun DevicesScreen(
                                     val codes = ObdDecoder.parseDtcCodes(elmClient.send("03"))
                                     dtcCodes = codes
                                     val report = "АВТОСКАН: $proto | АКБ $volt | RPM $rpm | ОЖ $ect | STFT $stft | LTFT $ltft | DTC: ${if (codes.isEmpty()) "нет" else codes.joinToString()}"
-                                    terminalLog = if (terminalLog.isBlank()) report else "$report
-$terminalLog"
+                                    terminalLog = if (terminalLog.isBlank()) report else "$report\n$terminalLog"
                                     status = "Автоскан завершён"
                                 } catch (e: Exception) {
                                     status = "Ошибка автоскана: ${e.message}"
