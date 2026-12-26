@@ -1,6 +1,7 @@
 package com.ustaka.toolbox.data
 
 import android.content.Context
+import com.ustaka.toolbox.BuildConfig
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
@@ -27,7 +28,7 @@ data class AppPrefs(
     val githubToken: String = "",
     val autoUpdateEnabled: Boolean = true,
     val lastUpdateCheckMs: Long = 0L,
-    val geminiEndpoint: String = "",
+    val geminiEndpoint: String = BuildConfig.GEMINI_ENDPOINT,
     val levelOffsetPitchDeg: Double = 0.0,
     val levelOffsetRollDeg: Double = 0.0,
     val history: List<HistoryEntry> = emptyList()
@@ -50,7 +51,7 @@ object AppPreferencesStore {
             githubToken = prefs[KEY_GITHUB_TOKEN].orEmpty(),
             autoUpdateEnabled = prefs[KEY_AUTO_UPDATE] ?: true,
             lastUpdateCheckMs = prefs[KEY_LAST_CHECK] ?: 0L,
-            geminiEndpoint = prefs[KEY_GEMINI_ENDPOINT].orEmpty(),
+            geminiEndpoint = prefs[KEY_GEMINI_ENDPOINT]?.takeIf { it.isNotBlank() } ?: BuildConfig.GEMINI_ENDPOINT,
             levelOffsetPitchDeg = prefs[KEY_LEVEL_PITCH] ?: 0.0,
             levelOffsetRollDeg = prefs[KEY_LEVEL_ROLL] ?: 0.0,
             history = decodeHistory(prefs[KEY_HISTORY].orEmpty())

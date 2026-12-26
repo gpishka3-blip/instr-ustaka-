@@ -57,7 +57,7 @@ fun SmartRulerAndArTab(
 ) {
     val context = LocalContext.current
     var arStatus by remember { mutableStateOf("Проверка ARCore…") }
-    var reading by remember { mutableStateOf(LevelReading(0.0, 0.0, 0.0, true)) }
+    var reading by remember { mutableStateOf(LevelReading(0.0, 0.0, true)) }
 
     var mode by remember { mutableStateOf("Высота (A→B)") }
     var distanceStr by remember { mutableStateOf("3.0") }
@@ -72,8 +72,8 @@ fun SmartRulerAndArTab(
     }
 
     DisposableEffect(context) {
-        val sensor = DigitalLevelSensor(context) { reading = it }
-        sensor.start()
+        val sensor = DigitalLevelSensor(context)
+        sensor.start { reading = it }
         onDispose { sensor.stop() }
     }
 

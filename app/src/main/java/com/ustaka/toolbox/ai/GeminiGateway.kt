@@ -22,7 +22,7 @@ object GeminiGateway {
     }
 
     suspend fun checkHealth(endpoint: String): String = withContext(Dispatchers.IO) {
-        val cleanEndpoint = endpoint.trim()
+        val cleanEndpoint = endpoint.trim().substringBefore("](").trimEnd(']', ')', '/')
         require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес Cloudflare Worker" }
         val request = Request.Builder()
             .url(cleanEndpoint)
@@ -46,7 +46,7 @@ object GeminiGateway {
     }
 
     suspend fun ask(endpoint: String, prompt: String): String = withContext(Dispatchers.IO) {
-        val cleanEndpoint = endpoint.trim()
+        val cleanEndpoint = endpoint.trim().substringBefore("](").trimEnd(']', ')', '/')
         require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес защищённого сервера" }
         val body = JSONObject()
             .put("prompt", prompt.trim())

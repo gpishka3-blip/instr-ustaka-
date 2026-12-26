@@ -31,11 +31,12 @@ android {
         applicationId = "com.ustaka.toolbox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 35000 + ciBuildNumber
+        versionCode = 35100 + ciBuildNumber
         versionName = "3.5.$ciBuildNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GITHUB_REPOSITORY", "\"$githubRepository\"")
         buildConfigField("String", "UPDATE_CHANNEL", "\"stable\"")
+        buildConfigField("String", "GEMINI_ENDPOINT", "\"https://ustaka-toolbox-gemini-proxy.shaxoalij.workers.dev\"")
     }
 
     buildFeatures {
