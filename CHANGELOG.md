@@ -1,15 +1,30 @@
-# USTAKA TOOLBOX 1.0.0-alpha01
+# USTAKA TOOLBOX 2.0.0
 
-- Created a standalone Android Studio/Kotlin project.
-- Added Compose dashboard and navigation.
-- Added CameraX live preview.
-- Added offline room and area calculations.
-- Added session history.
-- Added Bluetooth paired-device discovery.
-- Added ELM327 Bluetooth Classic SPP transport class.
-- Added Gemini HTTPS proxy client (server endpoint required).
-- Added ML Kit on-device object detector adapter.
-- Added ARCore availability and Depth API capability helpers.
-- Added architecture, device verification and setup documentation.
+## Аудит и исправления
+- Удалён мусорный `app/build.gradle.kts.bak` и синхронизирован `gradle/libs.versions.toml`.
+- Исправлен конфликт `org.json` (`testImplementation` вместо `implementation`).
+- Убраны неиспользуемые зависимости Room (без KSP), вся история и настройки переведены на Jetpack DataStore Preferences.
+- Исправлена тема запуска (`Theme.Material.NoActionBar` + `windowBackground=#10172B`, без белой вспышки).
+- Исправлен ввод чисел с запятой (`2,8` → `2.8`) во всех калькуляторах (`Calculations.parseDecimal`).
+- Исправлен баг `BluetoothTools`, где текст «Bluetooth выключен» считался найденным устройством.
+- Исправлен `Elm327Client` (единый `InputStream` вместо потери байтов в новом `BufferedReader`, добавлен `cancelDiscovery()`).
+- Добавлен заголовок `User-Agent` для запросов к GitHub REST API.
+- Добавлены `android:icon`, `android:roundIcon` и адаптивные PNG-иконки (`mipmap-mdpi`..`xxxhdpi`).
+- Добавлен `windowSoftInputMode="adjustResize"` для корректной работы клавиатуры.
 
-Known next steps: persist history in Room; wire camera frames into ML Kit; build ARCore hit-test/depth measurement UI; add BLE and laser-meter protocol adapters; add ELM327 pairing/connection and DTC screens; deploy and secure Gemini proxy; add the remaining professional calculators.
+## Новые технические фишки
+- **Полноценное OTA-обновление из GitHub Releases**:
+  - Прямое скачивание APK внутри приложения с прогресс-баром (`DownloadState`).
+  - Проверка контрольной суммы **SHA-256** по `update-manifest.json`.
+  - Прямой запуск системного установщика Android через `FileProvider` + `REQUEST_INSTALL_PACKAGES`.
+  - Фоновая проверка каждые **12 часов** (`WorkManager` + `UpdateCheckWorker`) и уведомление о новой версии.
+  - Настройка GitHub-репозитория (`owner/name`) прямо в приложении без перекомпиляции.
+- **Умная камера AI**: живой поток CameraX `ImageAnalysis` → ML Kit Object Detection, рамки поверх кадра, русские подписи, фонарик, зум 1×/2×, прицел и кнопка отправки результата в Gemini.
+- **Цифровой уровень и угломер**: реальный акселерометр с фильтром, режимом фиксации и калибровкой нуля (сохраняется в DataStore).
+- **Диагностика ARCore**: подключён `ArCoreCapabilities` во вкладке «Замеры».
+- **4 инженерных калькулятора**: площадь/плитка/краска, электрика (ток + сечение меди + падение напряжения), крыша (уклон + стропило), проверка прямого угла 90° по диагонали.
+- **Интерактивная консоль ELM327 OBD-II**: выбор сопряжённого устройства, быстрые PID (`RPM`, `Скорость`, `Темп. ОЖ`, `АКБ`, `DTC 03`), парсер `ObdDecoder` и терминал AT-команд.
+- **12 профессий**: интерактивные карточки с правилами, безопасностью и быстрым переходом к калькулятору или Gemini.
+- **Постоянная история**: хранение в DataStore, копирование, «Поделиться», удаление одной записи или очистка.
+- **Готовый Cloudflare Worker**: `backend/cloudflare-worker/worker.js` и `wrangler.toml`.
+- **Дизайн-материалы**: реалистичный мокап интерфейса, 3D-иконка и визуал AR-камеры в `docs/assets/`.

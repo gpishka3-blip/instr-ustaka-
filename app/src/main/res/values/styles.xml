@@ -1,9 +1,10 @@
 <resources>
-    <style name="Theme.UstakaToolbox" parent="android:style/Theme.Material.Light.NoActionBar">
+    <style name="Theme.UstakaToolbox" parent="android:style/Theme.Material.NoActionBar">
         <item name="android:fontFamily">sans</item>
+        <item name="android:windowBackground">#10172B</item>
         <item name="android:statusBarColor">#10172B</item>
         <item name="android:navigationBarColor">#10172B</item>
         <item name="android:windowLightStatusBar">false</item>
-        <item name="android:colorAccent">#21C7E8</item>
+        <item name="android:colorAccent">#22C7E8</item>
     </style>
 </resources>
