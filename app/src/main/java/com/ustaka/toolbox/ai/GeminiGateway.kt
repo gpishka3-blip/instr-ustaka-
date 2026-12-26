@@ -9,7 +9,7 @@ import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.concurrent.TimeUnit
 
-/** Calls a user-owned HTTPS proxy. Never store a Gemini API key inside the APK. */
+/** Calls a user-owned HTTPS Cloudflare Worker proxy. Never store a Gemini API key inside the APK. */
 object GeminiGateway {
     private val client = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
@@ -19,6 +19,30 @@ object GeminiGateway {
     fun isValidHttpsUrl(url: String): Boolean {
         val trimmed = url.trim()
         return trimmed.startsWith("https://") && trimmed.length > 10
+    }
+
+    suspend fun checkHealth(endpoint: String): String = withContext(Dispatchers.IO) {
+        val cleanEndpoint = endpoint.trim()
+        require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес Cloudflare Worker" }
+        val request = Request.Builder()
+            .url(cleanEndpoint)
+            .header("User-Agent", "USTAKA-TOOLBOX/Android")
+            .get()
+            .build()
+        client.newCall(request).execute().use { response ->
+            val text = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                error("Worker вернул HTTP ${response.code}: ${text.take(200)}")
+            }
+            val json = try { JSONObject(text) } catch (_: Exception) { null }
+            val status = json?.optString("status").orEmpty()
+            val model = json?.optString("model").orEmpty()
+            if (status == "ok") {
+                "Сервер доступен${if (model.isNotBlank()) " (модель: $model)" else ""}"
+            } else {
+                "Ответ получен (HTTP ${response.code})"
+            }
+        }
     }
 
     suspend fun ask(endpoint: String, prompt: String): String = withContext(Dispatchers.IO) {

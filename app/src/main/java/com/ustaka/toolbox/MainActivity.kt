@@ -88,7 +88,12 @@ import com.ustaka.toolbox.domain.ApplianceBrand
 import com.ustaka.toolbox.domain.ApplianceError
 import com.ustaka.toolbox.domain.BoilerCatalog
 import com.ustaka.toolbox.domain.WasherCatalog
+import com.ustaka.toolbox.domain.AirConditionerCatalog
+import com.ustaka.toolbox.domain.FridgeCatalog
 import com.ustaka.toolbox.domain.WaterHeaterCatalog
+import com.ustaka.toolbox.ui.EstimateTab
+import com.ustaka.toolbox.ui.SmartRulerAndArTab
+import com.ustaka.toolbox.ui.UzAutoHubSection
 import com.ustaka.toolbox.domain.WasherBrand
 import com.ustaka.toolbox.domain.WasherError
 import com.ustaka.toolbox.measurement.ArCoreCapabilities
@@ -666,8 +671,12 @@ private fun HomeScreen(
             QuickChip("Стиралки", Icons.Default.LocalLaundryService, Cyan) { onOpenCalculatorTab(2) }
             QuickChip("Котлы", Icons.Default.LocalFireDepartment, Gold) { onOpenCalculatorTab(3) }
             QuickChip("Бойлеры", Icons.Default.WaterDrop, Cyan) { onOpenCalculatorTab(4) }
-            QuickChip("Угол 90°", Icons.Default.SquareFoot, Cyan) { onOpenCalculatorTab(5) }
-            QuickChip("Конвертер", Icons.Default.SwapHoriz, Emerald) { onOpenCalculatorTab(6) }
+            QuickChip("Холодильн.", Icons.Default.Kitchen, Cyan) { onOpenCalculatorTab(5) }
+            QuickChip("Сплиты", Icons.Default.AcUnit, Cyan) { onOpenCalculatorTab(6) }
+            QuickChip("Смета/PDF", Icons.Default.ReceiptLong, Gold) { onOpenCalculatorTab(7) }
+            QuickChip("UzAuto", Icons.Default.DirectionsCar, Gold) { onOpen(Page.DEVICES) }
+            QuickChip("Угол 90°", Icons.Default.SquareFoot, Cyan) { onOpenCalculatorTab(8) }
+            QuickChip("Конвертер", Icons.Default.SwapHoriz, Emerald) { onOpenCalculatorTab(9) }
             QuickChip("История (${prefs.history.size})", Icons.Default.History, TextMuted) { onOpen(Page.HISTORY) }
         }
 
@@ -691,8 +700,8 @@ private fun HomeScreen(
         val tiles = listOf(
             ToolTile("Замеры и уровень", "Комната · 0° · ARCore", R.drawable.ic_3d_measure, Cyan) { onOpen(Page.MEASURE) },
             ToolTile("Умная камера AI", "ML Kit · фонарь · зум", R.drawable.ic_3d_camera, Cyan) { onOpen(Page.CAMERA) },
-            ToolTile("Калькуляторы", "5 инженерных вкладок", R.drawable.ic_3d_calc, Gold) { onOpenCalculatorTab(0) },
-            ToolTile("OBD-II / Bluetooth", "ELM327 · PID · DTC", R.drawable.ic_3d_obd, Gold) { onOpen(Page.DEVICES) },
+            ToolTile("Расчёты и ремонт", "10 вкладок · PDF-смета", R.drawable.ic_3d_calc, Gold) { onOpenCalculatorTab(0) },
+            ToolTile("OBD-II / UzAuto", "GM 2009–2025 · ELM327", R.drawable.ic_3d_obd, Gold) { onOpen(Page.DEVICES) },
             ToolTile("Gemini AI", "Эксперт по задачам", R.drawable.ic_3d_ai, Cyan) { onOpen(Page.AI) },
             ToolTile("12 профессий", "Нормы и подсказки", R.drawable.ic_3d_trades, Emerald) { onOpen(Page.PROFESSIONS) }
         )
@@ -1095,7 +1104,7 @@ private fun MeasureScreen(
     onSaveCalibration: (Double, Double) -> Unit
 ) {
     var mode by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val modes = listOf("Помещение", "Уровень", "ARCore")
+    val modes = listOf("Помещение", "Уровень", "Рулетка / AR")
 
     Column(Modifier.fillMaxSize()) {
         BrandTopBar("Замеры и уровень", "Геометрия комнат · цифровой уровень · ARCore")
@@ -1107,7 +1116,7 @@ private fun MeasureScreen(
         when (mode) {
             0 -> RoomMeasureTab(onSave)
             1 -> DigitalLevelTab(prefs, onSaveCalibration, onSave)
-            2 -> ArCoreStatusTab()
+            2 -> SmartRulerAndArTab(onSave)
         }
     }
 }
@@ -1313,8 +1322,8 @@ private fun CalculatorsScreen(
     onSave: (String, String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
-    var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 6)) }
-    val tabs = listOf("Плитка/краска", "Электрика", "Стиралки", "Котлы", "Бойлеры", "Угол 90°", "Конвертер")
+    var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 9)) }
+    val tabs = listOf("Плитка/краска", "Электрика", "Стиралки", "Котлы", "Бойлеры", "Холодильн.", "Сплиты", "Смета/PDF", "Угол 90°", "Конвертер")
 
     Column(Modifier.fillMaxSize()) {
         BrandTopBar("Инженерные расчёты", "Офлайн-формулы · поддержка запятой и точки")
@@ -1356,8 +1365,29 @@ private fun CalculatorsScreen(
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
-                5 -> SquareAngleCalc(onSave)
-                6 -> ConverterTab(onSave)
+                5 -> ApplianceRepairTab(
+                    categoryLabel = "Холодильники",
+                    subtitle = "No Frost, инверторные и капельные (Samsung, LG, Artel, Bosch, Atlant и др.)",
+                    safetyNote = FridgeCatalog.safetyNote,
+                    quickChecks = FridgeCatalog.quickChecks,
+                    brands = FridgeCatalog.brands,
+                    searchHint = "Код (1E, 21E, Er FF, F1, E4) или симптом (не морозит, лёд, вода)…",
+                    onSave = onSave,
+                    onAskGemini = onAskGemini
+                )
+                6 -> ApplianceRepairTab(
+                    categoryLabel = "Сплит-системы",
+                    subtitle = "Кондиционеры On/Off и Inverter (Artel, Gree, Midea, AUX, Samsung, LG, Daikin)",
+                    safetyNote = AirConditionerCatalog.safetyNote,
+                    quickChecks = AirConditionerCatalog.quickChecks,
+                    brands = AirConditionerCatalog.brands,
+                    searchHint = "Код (E1, E5, E6, CH05, H6, U4) или симптом (не холодит, капает, обмёрз)…",
+                    onSave = onSave,
+                    onAskGemini = onAskGemini
+                )
+                7 -> EstimateTab(onSave)
+                8 -> SquareAngleCalc(onSave)
+                9 -> ConverterTab(onSave)
             }
         }
     }
@@ -1819,10 +1849,11 @@ private fun AiScreen(
     }
 
     val quickPrompts = listOf(
-        "Автомат на 3.5 кВт",
-        "Уклон трубы 110 мм",
-        "Ошибка OBD P0171",
-        "Расход краски 65 м²"
+        "Cobalt P0171 на метане",
+        "Onix 1.2T P0299 недодув",
+        "Artel кондиционер E6",
+        "Samsung холодильник 21E",
+        "Navien котёл ошибка 10"
     )
 
     Column(Modifier.fillMaxSize()) {
@@ -1834,11 +1865,32 @@ private fun AiScreen(
             OutlinedTextField(
                 value = endpoint,
                 onValueChange = { endpoint = it },
-                label = { Text("Адрес HTTPS-прокси Gemini") },
+                label = { Text("Адрес HTTPS-прокси Gemini (Cloudflare Worker)") },
                 placeholder = { Text("https://ustaka-proxy.workers.dev") },
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
+            OutlinedButton(
+                onClick = {
+                    if (endpoint.isNotBlank()) {
+                        onSaveEndpoint(endpoint)
+                        busy = true
+                        scope.launch {
+                            answer = try {
+                                GeminiGateway.checkHealth(endpoint)
+                            } catch (e: Exception) {
+                                "Проверка не прошла: ${e.message}"
+                            }
+                            busy = false
+                        }
+                    } else {
+                        answer = "Сначала вставь HTTPS-адрес твоего Cloudflare Worker."
+                    }
+                },
+                enabled = !busy,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Проверить связь с Worker", color = Cyan, fontSize = 12.sp) }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quickPrompts.forEach { qp ->
                     AssistChip(onClick = { prompt = qp }, label = { Text(qp, fontSize = 11.sp) })
@@ -2153,6 +2205,11 @@ private fun DevicesScreen(
                     }
                 }
             }
+            Spacer(Modifier.height(6.dp))
+            UzAutoHubSection(
+                onSave = onSave,
+                onAskGemini = onAskGemini
+            )
         }
     }
 }
