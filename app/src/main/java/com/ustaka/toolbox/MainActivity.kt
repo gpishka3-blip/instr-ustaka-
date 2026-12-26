@@ -73,6 +73,7 @@ import com.ustaka.toolbox.bluetooth.BluetoothScanResult
 import com.ustaka.toolbox.bluetooth.BluetoothState
 import com.ustaka.toolbox.bluetooth.BluetoothTools
 import com.ustaka.toolbox.bluetooth.Elm327Client
+import com.ustaka.toolbox.bluetooth.GmDtcCatalog
 import com.ustaka.toolbox.bluetooth.ObdDecoder
 import com.ustaka.toolbox.bluetooth.PairedDevice
 import com.ustaka.toolbox.data.AppPreferencesStore
@@ -293,7 +294,11 @@ private fun UstakaApp() {
                         )
                         Page.DEVICES -> DevicesScreen(
                             onBack = { navigateTo(Page.HOME) },
-                            onSave = { saveHistory("OBD-II", it) }
+                            onSave = { saveHistory("OBD-II", it) },
+                            onAskGemini = { prompt ->
+                                aiDraftPrompt = prompt
+                                navigateTo(Page.AI)
+                            }
                         )
                         Page.PROFESSIONS -> ProfessionsScreen(
                             onBack = { navigateTo(Page.HOME) },
@@ -1560,7 +1565,8 @@ private fun AiScreen(
 @Composable
 private fun DevicesScreen(
     onBack: () -> Unit,
-    onSave: (String) -> Unit
+    onSave: (String) -> Unit,
+    onAskGemini: (String) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1572,6 +1578,8 @@ private fun DevicesScreen(
     var busy by remember { mutableStateOf(false) }
     var terminalLog by remember { mutableStateOf("") }
     var customCmd by remember { mutableStateOf("ATRV") }
+    var dtcCodes by remember { mutableStateOf<List<String>>(emptyList()) }
+    var showClearDialog by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         onDispose { elmClient.close() }
@@ -1669,17 +1677,61 @@ private fun DevicesScreen(
             }
 
             if (connectedName != null) {
+                Text("ЧЕВРОЛЕТ / GM ДВИГАТЕЛЬ", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     AssistChip(onClick = { sendPid("Обороты", "010C") { ObdDecoder.parseRpm(it)?.let { r -> "$r об/мин" } ?: "н/д" } }, label = { Text("RPM") })
                     AssistChip(onClick = { sendPid("Скорость", "010D") { ObdDecoder.parseSpeedKmh(it)?.let { s -> "$s км/ч" } ?: "н/д" } }, label = { Text("Скорость") })
                     AssistChip(onClick = { sendPid("ОЖ", "0105") { ObdDecoder.parseCoolantTempC(it)?.let { t -> "$t °C" } ?: "н/д" } }, label = { Text("Темп. ОЖ") })
                     AssistChip(onClick = { sendPid("АКБ", "ATRV") { ObdDecoder.parseBatteryVoltage(it) ?: it } }, label = { Text("АКБ") })
-                    AssistChip(onClick = {
-                        sendPid("Ошибки DTC", "03") { raw ->
-                            val codes = ObdDecoder.parseDtcCodes(raw)
-                            if (codes.isEmpty()) "Ошибок нет" else codes.joinToString(", ")
+                    AssistChip(onClick = { sendPid("Протокол", "ATDPN") { ObdDecoder.parseProtocolCode(it) } }, label = { Text("Протокол") })
+                }
+                Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    AssistChip(onClick = { sendPid("STFT", "0106") { ObdDecoder.parseStftPercent(it)?.let { v -> "%.1f%%".format(v) } ?: "н/д" } }, label = { Text("STFT %") })
+                    AssistChip(onClick = { sendPid("LTFT", "0107") { ObdDecoder.parseLtftPercent(it)?.let { v -> "%.1f%%".format(v) } ?: "н/д" } }, label = { Text("LTFT %") })
+                    AssistChip(onClick = { sendPid("MAP", "010B") { ObdDecoder.parseMapKpa(it)?.let { v -> "$v кПа" } ?: "н/д" } }, label = { Text("MAP кПа") })
+                    AssistChip(onClick = { sendPid("Дроссель", "0111") { ObdDecoder.parseThrottlePercent(it)?.let { v -> "$v%" } ?: "н/д" } }, label = { Text("Дроссель") })
+                    AssistChip(onClick = { sendPid("Нагрузка", "0104") { ObdDecoder.parseEngineLoadPercent(it)?.let { v -> "$v%" } ?: "н/д" } }, label = { Text("Нагрузка") })
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+                    Button(
+                        enabled = !busy,
+                        onClick = {
+                            sendPid("Ошибки DTC", "03") { raw ->
+                                val codes = ObdDecoder.parseDtcCodes(raw)
+                                dtcCodes = codes
+                                if (codes.isEmpty()) "Ошибок нет" else codes.joinToString(", ")
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Читать ошибки (03)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = { showClearDialog = true },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Coral.copy(alpha = 0.6f))
+                    ) { Text("Сброс (04)", color = Coral, fontSize = 12.sp) }
+                }
+                if (dtcCodes.isNotEmpty()) {
+                    dtcCodes.forEach { code ->
+                        Surface(
+                            color = CardGlass,
+                            shape = RoundedCornerShape(14.dp),
+                            border = BorderStroke(1.dp, Gold.copy(alpha = 0.4f)),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    MiniBadge(code, Gold)
+                                    Spacer(Modifier.weight(1f))
+                                    TextButton(onClick = {
+                                        onAskGemini("Автомобиль Chevrolet/GM (Узбекистан). Ошибка OBD-II $code (${GmDtcCatalog.describe(code)}). Подскажи частые причины и порядок проверки.")
+                                    }) { Text("Спросить AI", color = Cyan, fontSize = 11.sp) }
+                                }
+                                Text(GmDtcCatalog.describe(code), color = Color.White, fontSize = 12.sp)
+                            }
                         }
-                    }, label = { Text("DTC (03)") })
+                    }
                 }
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -1706,6 +1758,30 @@ private fun DevicesScreen(
                 ) { Text("Отключить ELM327", color = Coral) }
             }
 
+            if (showClearDialog) {
+                AlertDialog(
+                    onDismissRequest = { showClearDialog = false },
+                    containerColor = SurfaceDark,
+                    title = { Text("Сбросить ошибки ЭБУ (04)?", color = Color.White) },
+                    text = {
+                        Text(
+                            "Сначала сохрани коды ошибок. Зажигание должно быть включено, двигатель — заглушен.",
+                            color = TextMuted,
+                            fontSize = 13.sp
+                        )
+                    },
+                    confirmButton = {
+                        TextButton(onClick = {
+                            showClearDialog = false
+                            dtcCodes = emptyList()
+                            sendPid("Сброс DTC", "04") { "Команда 04 отправлена" }
+                        }) { Text("Сбросить", color = Coral, fontWeight = FontWeight.Bold) }
+                    },
+                    dismissButton = {
+                        TextButton(onClick = { showClearDialog = false }) { Text("Отмена", color = Cyan) }
+                    }
+                )
+            }
             if (terminalLog.isNotBlank()) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF060A14)),
