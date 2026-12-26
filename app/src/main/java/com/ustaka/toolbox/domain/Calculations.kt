@@ -40,7 +40,7 @@ object Calculations {
         val oneTileArea = wM * lM
         if (oneTileArea <= 0.0) return null
         val totalArea = withWaste(areaM2, wastePercent)
-        return ceil(totalArea / oneTileArea).toInt()
+        return ceil((totalArea / oneTileArea) - 1e-9).toInt()
     }
 
     fun paintLiters(areaM2: Double, coverageM2PerLiter: Double, coats: Int, wastePercent: Double = 10.0): Double? {
