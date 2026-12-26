@@ -1,0 +1,6 @@
+# Reference catalog for future module extraction; app currently declares dependencies directly.
+[versions]
+kotlin = "2.2.21"
+compose-bom = "2026.09.00"
+camerax = "1.6.2"
+arcore = "1.56.0"
