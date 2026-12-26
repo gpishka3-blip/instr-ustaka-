@@ -84,6 +84,9 @@ import com.ustaka.toolbox.domain.ConverterCategory
 import com.ustaka.toolbox.domain.ProfessionGuide
 import com.ustaka.toolbox.domain.ProfessionsCatalog
 import com.ustaka.toolbox.domain.UnitConverter
+import com.ustaka.toolbox.domain.WasherCatalog
+import com.ustaka.toolbox.domain.WasherBrand
+import com.ustaka.toolbox.domain.WasherError
 import com.ustaka.toolbox.measurement.ArCoreCapabilities
 import com.ustaka.toolbox.measurement.DigitalLevelSensor
 import com.ustaka.toolbox.measurement.LevelReading
@@ -284,7 +287,11 @@ private fun UstakaApp() {
                         )
                         Page.CALCULATORS -> CalculatorsScreen(
                             initialTab = calculatorInitialTab,
-                            onSave = { cat, text -> saveHistory(cat, text) }
+                            onSave = { cat, text -> saveHistory(cat, text) },
+                            onAskGemini = { prompt ->
+                                aiDraftPrompt = prompt
+                                navigateTo(Page.AI)
+                            }
                         )
                         Page.AI -> AiScreen(
                             prefs = prefs,
@@ -652,7 +659,7 @@ private fun HomeScreen(
         ) {
             QuickChip("Электрика", Icons.Default.Bolt, Gold) { onOpenCalculatorTab(1) }
             QuickChip("Плитка", Icons.Default.GridView, Cyan) { onOpenCalculatorTab(0) }
-            QuickChip("Крыша", Icons.Default.Roofing, Cyan) { onOpenCalculatorTab(2) }
+            QuickChip("Стиралки", Icons.Default.LocalLaundryService, Cyan) { onOpenCalculatorTab(2) }
             QuickChip("Угол 90°", Icons.Default.SquareFoot, Cyan) { onOpenCalculatorTab(3) }
             QuickChip("Конвертер", Icons.Default.SwapHoriz, Emerald) { onOpenCalculatorTab(4) }
             QuickChip("История (${prefs.history.size})", Icons.Default.History, TextMuted) { onOpen(Page.HISTORY) }
@@ -1297,10 +1304,11 @@ private fun ArCoreStatusTab() {
 @Composable
 private fun CalculatorsScreen(
     initialTab: Int,
-    onSave: (String, String) -> Unit
+    onSave: (String, String) -> Unit,
+    onAskGemini: (String) -> Unit
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
-    val tabs = listOf("Плитка/краска", "Электрика", "Крыша", "Угол 90°", "Конвертер")
+    val tabs = listOf("Плитка/краска", "Электрика", "Стиралки", "Угол 90°", "Конвертер")
 
     Column(Modifier.fillMaxSize()) {
         BrandTopBar("Инженерные расчёты", "Офлайн-формулы · поддержка запятой и точки")
@@ -1321,7 +1329,7 @@ private fun CalculatorsScreen(
             when (tab) {
                 0 -> SurfaceAndTileCalc(onSave)
                 1 -> ElectricalCalc(onSave)
-                2 -> RoofCalc(onSave)
+                2 -> WasherRepairTab(onSave, onAskGemini)
                 3 -> SquareAngleCalc(onSave)
                 4 -> ConverterTab(onSave)
             }
@@ -1438,36 +1446,134 @@ private fun ElectricalCalc(onSave: (String, String) -> Unit) {
 }
 
 @Composable
-private fun RoofCalc(onSave: (String, String) -> Unit) {
-    var rise by remember { mutableStateOf("2,1") }
-    var run by remember { mutableStateOf("4,0") }
-    var overhang by remember { mutableStateOf("0,5") }
+private fun WasherRepairTab(
+    onSave: (String, String) -> Unit,
+    onAskGemini: (String) -> Unit
+) {
+    var mode by remember { mutableIntStateOf(0) } // 0 = Ошибки, 1 = Узнать по фото
+    var selectedBrandId by remember { mutableStateOf("all") }
+    var search by remember { mutableStateOf("") }
 
-    val r = Calculations.parseDecimal(rise) ?: 0.0
-    val h = Calculations.parseDecimal(run) ?: 0.0
-    val ov = Calculations.parseDecimal(overhang) ?: 0.0
-
-    val slopeDeg = Calculations.roofSlopeDegrees(r, h)
-    val rafter = Calculations.rafterLength(r, h, ov)
-
-    NumberField("Подъём конька (м)", rise) { rise = it }
-    NumberField("Горизонтальный пролёт (м)", run) { run = it }
-    NumberField("Свес карниза (м)", overhang) { overhang = it }
-
-    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        KpiCard("УГОЛ", slopeDeg?.let { "%.1f°".format(it) } ?: "—", Cyan, Modifier.weight(1f))
-        KpiCard("СТРОПИЛО", "%.2f м".format(rafter), Gold, Modifier.weight(1f))
-    }
-    slopeDeg?.let { deg ->
-        ResultCard("Уклон в %", "%.1f%%".format(Calculations.angleToPercent(deg)))
-        ResultCard("Покрытие", Calculations.roofMaterialHint(deg))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = mode == 0,
+            onClick = { mode = 0 },
+            label = { Text("Ошибки и ремонт", fontSize = 12.sp) }
+        )
+        FilterChip(
+            selected = mode == 1,
+            onClick = { mode = 1 },
+            label = { Text("Узнать марку по фото", fontSize = 12.sp) }
+        )
     }
 
-    Button(
-        onClick = { onSave("Крыша", "Подъём ${"%.2f".format(r)} м, пролёт ${"%.2f".format(h)} м | угол ${slopeDeg?.let { "%.1f".format(it) } ?: "0"}° | стропило ${"%.2f".format(rafter)} м") },
-        shape = RoundedCornerShape(14.dp),
-        modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
+    Text(
+        "Только фронтальная загрузка (без вертикальных). ${WasherCatalog.brands.size} групп брендов — 100% офлайн.",
+        color = Gold,
+        fontSize = 11.sp
+    )
+
+    if (mode == 1) {
+        Text("КАК ОПРЕДЕЛИТЬ МАРКУ ПО ФОТО", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        WasherCatalog.universalPhotoTips.forEach { (title, tip) ->
+            Surface(
+                color = CardGlass,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(title, color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                    Text(tip, color = Color.White, fontSize = 12.sp)
+                }
+            }
+        }
+        Spacer(Modifier.height(4.dp))
+        Text("ОТЛИЧИТЕЛЬНЫЕ ПРИЗНАКИ ПО БРЕНДАМ", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+        WasherCatalog.brands.forEach { brand ->
+            Surface(
+                color = CardGlass,
+                shape = RoundedCornerShape(14.dp),
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.fillMaxWidth().clickable {
+                    selectedBrandId = brand.id
+                    mode = 0
+                }
+            ) {
+                Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(brand.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
+                        Text("Ошибки →", color = Cyan, fontSize = 11.sp)
+                    }
+                    Text("Фото-признаки: ${brand.photoSign}", color = TextMuted, fontSize = 12.sp)
+                    Text("Слабые места: ${brand.commonWeakness}", color = Gold, fontSize = 11.sp)
+                }
+            }
+        }
+    } else {
+        OutlinedTextField(
+            value = search,
+            onValueChange = { search = it },
+            placeholder = { Text("Код (OE, E18, 4E, F05) или симптом (не сливает)…", fontSize = 12.sp) },
+            singleLine = true,
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        )
+        Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            FilterChip(
+                selected = selectedBrandId == "all",
+                onClick = { selectedBrandId = "all" },
+                label = { Text("Все", fontSize = 11.sp) }
+            )
+            WasherCatalog.brands.forEach { brand ->
+                FilterChip(
+                    selected = selectedBrandId == brand.id,
+                    onClick = { selectedBrandId = brand.id },
+                    label = { Text(brand.name, fontSize = 11.sp) }
+                )
+            }
+        }
+
+        val matches = WasherCatalog.brands
+            .filter { selectedBrandId == "all" || it.id == selectedBrandId }
+            .flatMap { brand ->
+                brand.errors.mapNotNull { err ->
+                    val hay = "${brand.name} ${err.code} ${err.title} ${err.symptoms} ${err.cause} ${err.howToFix}".lowercase()
+                    if (search.isBlank() || hay.contains(search.trim().lowercase())) brand to err else null
+                }
+            }
+
+        Text("Найдено ошибок: ${matches.size}", color = TextMuted, fontSize = 11.sp)
+
+        matches.forEach { (brand: WasherBrand, err: WasherError) ->
+            Surface(
+                color = CardGlass,
+                shape = RoundedCornerShape(16.dp),
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        MiniBadge(err.code, Gold)
+                        Text(brand.name, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    }
+                    Text(err.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                    Text("Симптомы: ${err.symptoms}", color = TextMuted, fontSize = 12.sp)
+                    Text("Причина: ${err.cause}", color = Color.White, fontSize = 12.sp)
+                    Text("Проверить первым: ${err.checkFirst}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text("Как починить: ${err.howToFix}", color = Emerald, fontSize = 12.sp)
+                    Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = {
+                            onSave("Стиралки", "${brand.name} ${err.code} — ${err.title} | ${err.howToFix}")
+                        }) { Text("Сохранить", color = Cyan, fontSize = 11.sp) }
+                        TextButton(onClick = {
+                            onAskGemini("Фронтальная стиральная машина ${brand.name}, ошибка ${err.code} (${err.title}). Подскажи пошаговую диагностику и что проверить мультиметром.")
+                        }) { Text("Спросить AI", color = Gold, fontSize = 11.sp) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 @Composable
