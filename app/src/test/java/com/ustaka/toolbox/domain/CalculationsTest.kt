@@ -17,6 +17,7 @@ class CalculationsTest {
         assertEquals(56.0, Calculations.volume(4.0, 5.0, 2.8), 0.0001)
         assertEquals(50.4, Calculations.wallArea(4.0, 5.0, 2.8), 0.0001)
         assertEquals(44.4, Calculations.wallAreaNet(4.0, 5.0, 2.8, 6.0), 0.0001)
+        assertEquals(7, Calculations.baseboardBars(18.0, 0.9, 2.5))
     }
 
     @Test fun materialWasteTilesAndPaint() {
@@ -29,12 +30,16 @@ class CalculationsTest {
     @Test fun electricalCalculations() {
         assertEquals(10.0, Calculations.cableCurrent(2300.0, 230.0)!!, 0.0001)
         assertEquals(2.5, Calculations.recommendedCopperSectionMm2(15.0), 0.0001)
+        assertEquals("B16 / C16 А", Calculations.recommendedBreakerLabel(2.5))
         val r = Calculations.copperResistanceOhmPerKm(2.5)!!
         assertEquals(3.5, Calculations.voltageDropSinglePhase(10.0, 25.0, r), 0.001)
+        assertNotNull(Calculations.cableCurrentThreePhase(11000.0, 380.0, 0.85))
     }
 
-    @Test fun roofAndDiagonal() {
+    @Test fun roofSlopeAndDiagonal() {
         assertEquals(45.0, Calculations.roofSlopeDegrees(3.0, 3.0)!!, 0.01)
+        assertEquals(100.0, Calculations.angleToPercent(45.0), 0.1)
+        assertEquals(1000.0, Calculations.angleToMmPerM(45.0), 1.0)
         assertEquals(5.0, Calculations.rafterLength(3.0, 4.0), 0.0001)
         assertEquals(5.0, Calculations.diagonal(3.0, 4.0), 0.0001)
         assertEquals(10.0, Calculations.diagonalDeviationMm(5.0, 5.01), 0.01)

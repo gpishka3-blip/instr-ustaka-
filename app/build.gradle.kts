@@ -31,8 +31,8 @@ android {
         applicationId = "com.ustaka.toolbox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 31000 + ciBuildNumber
-        versionName = "3.1.$ciBuildNumber"
+        versionCode = 32000 + ciBuildNumber
+        versionName = "3.2.$ciBuildNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GITHUB_REPOSITORY", "\"$githubRepository\"")
         buildConfigField("String", "UPDATE_CHANNEL", "\"stable\"")

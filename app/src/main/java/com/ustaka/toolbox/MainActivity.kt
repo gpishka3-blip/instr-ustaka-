@@ -893,6 +893,13 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
     var detectEnabled by remember { mutableStateOf(true) }
     var torchOn by remember { mutableStateOf(false) }
     var zoom2x by remember { mutableStateOf(false) }
+    var gridOn by remember { mutableStateOf(true) }
+    val horizonSensor = remember { DigitalLevelSensor(context) }
+    var horizonReading by remember { mutableStateOf(LevelReading()) }
+    DisposableEffect(Unit) {
+        horizonSensor.start { r -> horizonReading = r }
+        onDispose { horizonSensor.stop() }
+    }
     var detectionFrame by remember { mutableStateOf(DetectionFrame(emptyList(), 0, 0)) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
 
@@ -981,11 +988,20 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                 )
 
                 Canvas(Modifier.fillMaxSize()) {
+                    if (gridOn) {
+                        val gCol = Color.White.copy(alpha = 0.22f)
+                        drawLine(gCol, Offset(size.width / 3f, 0f), Offset(size.width / 3f, size.height), 1f)
+                        drawLine(gCol, Offset(size.width * 2f / 3f, 0f), Offset(size.width * 2f / 3f, size.height), 1f)
+                        drawLine(gCol, Offset(0f, size.height / 3f), Offset(size.width, size.height / 3f), 1f)
+                        drawLine(gCol, Offset(0f, size.height * 2f / 3f), Offset(size.width, size.height * 2f / 3f), 1f)
+                    }
                     val cx = size.width / 2f
                     val cy = size.height / 2f
-                    drawLine(Cyan.copy(alpha = 0.75f), Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 2f)
-                    drawLine(Cyan.copy(alpha = 0.75f), Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 2f)
-                    drawCircle(Cyan.copy(alpha = 0.45f), radius = 16f, center = Offset(cx, cy), style = Stroke(width = 2f))
+                    val isFlat = abs(horizonReading.rollDeg) < 1.0
+                    val horizonColor = if (isFlat) Emerald else Cyan.copy(alpha = 0.75f)
+                    drawLine(horizonColor, Offset(cx - 32f, cy), Offset(cx + 32f, cy), strokeWidth = 2f)
+                    drawLine(horizonColor, Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 2f)
+                    drawCircle(horizonColor, radius = 16f, center = Offset(cx, cy), style = Stroke(width = 2f))
 
                     if (detectEnabled && detectionFrame.imageWidth > 0 && detectionFrame.imageHeight > 0) {
                         val sx = size.width / detectionFrame.imageWidth.toFloat()
@@ -1025,6 +1041,11 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                         selected = zoom2x,
                         onClick = { zoom2x = !zoom2x },
                         label = { Text(if (zoom2x) "2×" else "1×", fontSize = 11.sp) }
+                    )
+                    FilterChip(
+                        selected = gridOn,
+                        onClick = { gridOn = !gridOn },
+                        label = { Text("Сетка", fontSize = 11.sp) }
                     )
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = {
@@ -1072,7 +1093,7 @@ private fun MeasureScreen(
         }
         when (mode) {
             0 -> RoomMeasureTab(onSave)
-            1 -> DigitalLevelTab(prefs, onSaveCalibration)
+            1 -> DigitalLevelTab(prefs, onSaveCalibration, onSave)
             2 -> ArCoreStatusTab()
         }
     }
@@ -1119,6 +1140,13 @@ private fun RoomMeasureTab(onSave: (String) -> Unit) {
         ResultCard("Стены (без вычета проёмов)", "%.2f м²".format(wallGross))
         ResultCard("Объём помещения", "%.2f м³".format(volume))
         ResultCard("Диагональ (проверка 90°)", "%.3f м".format(diagonal))
+        val laminateM2 = Calculations.withWaste(area, 10.0)
+        val bars = Calculations.baseboardBars(perimeter)
+        val primerL = Calculations.paintLiters(wallNet, 8.5, 1, 5.0) ?: 0.0
+        val paint2L = Calculations.paintLiters(wallNet, 10.0, 2, 10.0) ?: 0.0
+        ResultCard("Ламинат / линолеум (+10%)", "%.2f м²".format(laminateM2))
+        ResultCard("Плинтус 2.5 м (минус дверь)", "$bars шт")
+        ResultCard("Грунт / краска (2 слоя)", "%.1f л / %.1f л".format(primerL, paint2L))
 
         Button(
             onClick = {
@@ -1137,7 +1165,8 @@ private fun RoomMeasureTab(onSave: (String) -> Unit) {
 @Composable
 private fun DigitalLevelTab(
     prefs: AppPrefs,
-    onSaveCalibration: (Double, Double) -> Unit
+    onSaveCalibration: (Double, Double) -> Unit,
+    onSave: (String) -> Unit
 ) {
     val context = LocalContext.current
     val haptic = LocalHapticFeedback.current
@@ -1199,7 +1228,17 @@ private fun DigitalLevelTab(
             KpiCard("PITCH (Y)", "%.1f°".format(pitch), if (isLevel) Emerald else Cyan, Modifier.weight(1f))
             KpiCard("ROLL (X)", "%.1f°".format(roll), if (isLevel) Emerald else Gold, Modifier.weight(1f))
         }
+        val slopeDegMax = maxOf(abs(pitch), abs(roll))
+        val slopePct = Calculations.angleToPercent(slopeDegMax)
+        val slopeMm = Calculations.angleToMmPerM(slopeDegMax)
         ResultCard("Статус уровня", if (isLevel) "РОВНО (в допуске 0.5°)" else "Есть наклон")
+        ResultCard("Уклон (% / мм на метр)", "%.1f%% · %.0f мм/м".format(slopePct, slopeMm))
+        ResultCard("Канализация Ø110 / Ø50", "норма 20 / 30 мм/м")
+        OutlinedButton(
+            onClick = { onSave("Уровень: pitch %.1f°, roll %.1f° (уклон %.1f%% / %.0f мм/м)".format(pitch, roll, slopePct, slopeMm)) },
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Сохранить угол в историю", color = Cyan) }
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
@@ -1336,22 +1375,41 @@ private fun SurfaceAndTileCalc(onSave: (String, String) -> Unit) {
 
 @Composable
 private fun ElectricalCalc(onSave: (String, String) -> Unit) {
+    var threePhase by remember { mutableStateOf(false) }
     var powerW by remember { mutableStateOf("3500") }
     var voltageV by remember { mutableStateOf("230") }
     var cosPhi by remember { mutableStateOf("0,95") }
     var lengthM by remember { mutableStateOf("25") }
 
     val p = Calculations.parseDecimal(powerW) ?: 0.0
-    val v = Calculations.parseDecimal(voltageV) ?: 230.0
+    val v = Calculations.parseDecimal(voltageV) ?: if (threePhase) 380.0 else 230.0
     val pf = Calculations.parseDecimal(cosPhi) ?: 1.0
     val len = Calculations.parseDecimal(lengthM) ?: 0.0
 
-    val current = Calculations.cableCurrent(p, v, pf) ?: 0.0
+    val current = (if (threePhase) Calculations.cableCurrentThreePhase(p, v, pf) else Calculations.cableCurrent(p, v, pf)) ?: 0.0
     val section = Calculations.recommendedCopperSectionMm2(current)
+    val breaker = Calculations.recommendedBreakerLabel(section)
     val res = Calculations.copperResistanceOhmPerKm(section) ?: 0.0
-    val vDrop = Calculations.voltageDropSinglePhase(current, len, res)
+    val vDrop = if (threePhase) Calculations.voltageDropThreePhase(current, len, res) else Calculations.voltageDropSinglePhase(current, len, res)
     val vDropPct = if (v > 0) (vDrop / v) * 100.0 else 0.0
+    val dropStatus = when {
+        vDropPct <= 3.0 -> "НОРМА (≤ 3%)"
+        vDropPct <= 5.0 -> "ДОПУСТИМО (3–5%)"
+        else -> "МНОГО (> 5%) — увеличь сечение"
+    }
 
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        FilterChip(
+            selected = !threePhase,
+            onClick = { threePhase = false; voltageV = "230" },
+            label = { Text("1 фаза (230 В)") }
+        )
+        FilterChip(
+            selected = threePhase,
+            onClick = { threePhase = true; voltageV = "380" },
+            label = { Text("3 фазы (380 В)") }
+        )
+    }
     NumberField("Мощность нагрузки (Вт)", powerW) { powerW = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         Box(Modifier.weight(1f)) { NumberField("Напряжение (В)", voltageV) { voltageV = it } }
@@ -1363,7 +1421,9 @@ private fun ElectricalCalc(onSave: (String, String) -> Unit) {
         KpiCard("ТОК", "%.2f А".format(current), Cyan, Modifier.weight(1f))
         KpiCard("МЕДЬ", "$section мм²", Gold, Modifier.weight(1f))
     }
+    ResultCard("Рекоменд. автомат", breaker)
     ResultCard("Падение напряжения", "%.2f В (%.2f%%)".format(vDrop, vDropPct))
+    ResultCard("Оценка потерь", dropStatus)
 
     Text(
         "Справочный расчёт для однофазной медной линии. Проверяй способ прокладки и номинал автомата по ПУЭ.",
@@ -1397,6 +1457,10 @@ private fun RoofCalc(onSave: (String, String) -> Unit) {
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         KpiCard("УГОЛ", slopeDeg?.let { "%.1f°".format(it) } ?: "—", Cyan, Modifier.weight(1f))
         KpiCard("СТРОПИЛО", "%.2f м".format(rafter), Gold, Modifier.weight(1f))
+    }
+    slopeDeg?.let { deg ->
+        ResultCard("Уклон в %", "%.1f%%".format(Calculations.angleToPercent(deg)))
+        ResultCard("Покрытие", Calculations.roofMaterialHint(deg))
     }
 
     Button(
@@ -1696,15 +1760,42 @@ private fun DevicesScreen(
                     Button(
                         enabled = !busy,
                         onClick = {
+                            busy = true
+                            scope.launch {
+                                try {
+                                    val proto = ObdDecoder.parseProtocolCode(elmClient.send("ATDPN"))
+                                    val volt = ObdDecoder.parseBatteryVoltage(elmClient.send("ATRV")) ?: "н/д"
+                                    val rpm = ObdDecoder.parseRpm(elmClient.send("010C"))?.let { "$it об/мин" } ?: "н/д"
+                                    val ect = ObdDecoder.parseCoolantTempC(elmClient.send("0105"))?.let { "$it °C" } ?: "н/д"
+                                    val stft = ObdDecoder.parseStftPercent(elmClient.send("0106"))?.let { "%.1f%%".format(it) } ?: "н/д"
+                                    val ltft = ObdDecoder.parseLtftPercent(elmClient.send("0107"))?.let { "%.1f%%".format(it) } ?: "н/д"
+                                    val codes = ObdDecoder.parseDtcCodes(elmClient.send("03"))
+                                    dtcCodes = codes
+                                    val report = "АВТОСКАН: $proto | АКБ $volt | RPM $rpm | ОЖ $ect | STFT $stft | LTFT $ltft | DTC: ${if (codes.isEmpty()) "нет" else codes.joinToString()}"
+                                    terminalLog = if (terminalLog.isBlank()) report else "$report
+$terminalLog"
+                                    status = "Автоскан завершён"
+                                } catch (e: Exception) {
+                                    status = "Ошибка автоскана: ${e.message}"
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.weight(1f)
+                    ) { Text("Автоскан", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    OutlinedButton(
+                        enabled = !busy,
+                        onClick = {
                             sendPid("Ошибки DTC", "03") { raw ->
                                 val codes = ObdDecoder.parseDtcCodes(raw)
                                 dtcCodes = codes
                                 if (codes.isEmpty()) "Ошибок нет" else codes.joinToString(", ")
                             }
                         },
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.weight(1f)
-                    ) { Text("Читать ошибки (03)", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                        shape = RoundedCornerShape(12.dp)
+                    ) { Text("DTC (03)", color = Cyan, fontSize = 12.sp) }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = { showClearDialog = true },
@@ -1864,6 +1955,15 @@ private fun HistoryScreen(
 ) {
     val context = LocalContext.current
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
+    var search by remember { mutableStateOf("") }
+    var selectedCategory by remember { mutableStateOf("Все") }
+    val categories = remember(history) { listOf("Все") + history.map { it.category }.distinct().sorted() }
+    val filtered = remember(history, search, selectedCategory) {
+        history.filter { entry ->
+            (selectedCategory == "Все" || entry.category == selectedCategory) &&
+                (search.isBlank() || entry.text.contains(search, ignoreCase = true) || entry.category.contains(search, ignoreCase = true))
+        }
+    }
 
     Column(Modifier.fillMaxSize()) {
         BrandTopBar(
@@ -1894,10 +1994,32 @@ private fun HistoryScreen(
                 Text("Пока нет сохранённых расчётов", color = TextMuted)
             }
         } else {
+            OutlinedTextField(
+                value = search,
+                onValueChange = { search = it },
+                placeholder = { Text("Поиск по истории…", fontSize = 12.sp) },
+                singleLine = true,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
+            )
+            Row(
+                Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()).padding(horizontal = 16.dp, vertical = 4.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                categories.forEach { cat ->
+                    FilterChip(
+                        selected = selectedCategory == cat,
+                        onClick = { selectedCategory = cat },
+                        label = { Text(cat, fontSize = 11.sp) }
+                    )
+                }
+            }
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 16.dp),
-                horizontalArrangement = Arrangement.End
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                Text("Найдено: ${filtered.size}", color = TextMuted, fontSize = 11.sp)
                 TextButton(onClick = onClearAll) {
                     Text("Очистить всё", color = Coral, fontSize = 12.sp)
                 }
@@ -1906,7 +2028,7 @@ private fun HistoryScreen(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                items(history, key = { it.id }) { item ->
+                items(filtered, key = { it.id }) { item ->
                     Surface(
                         color = CardGlass,
                         shape = RoundedCornerShape(16.dp),
