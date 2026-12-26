@@ -10,7 +10,7 @@ android {
 
     val ciBuildNumber = providers.gradleProperty("buildNumber").orElse("0").get().toIntOrNull() ?: 0
     val githubRepository = providers.gradleProperty("githubRepository")
-        .orElse("YOUR_GITHUB_USERNAME/USTAKA-TOOLBOX")
+        .orElse("gpishka3-blip/instr-ustaka-")
         .get()
         .replace("\"", "")
     val keystorePath = System.getenv("ANDROID_KEYSTORE_PATH")
@@ -31,8 +31,8 @@ android {
         applicationId = "com.ustaka.toolbox"
         minSdk = 26
         targetSdk = 36
-        versionCode = 20000 + ciBuildNumber
-        versionName = "2.0.$ciBuildNumber"
+        versionCode = 30000 + ciBuildNumber
+        versionName = "3.0.$ciBuildNumber"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "GITHUB_REPOSITORY", "\"$githubRepository\"")
         buildConfigField("String", "UPDATE_CHANNEL", "\"stable\"")

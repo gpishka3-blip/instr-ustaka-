@@ -13,13 +13,18 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.DrawableRes
 import androidx.camera.core.Camera
 import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -34,16 +39,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.BluetoothSearching
+import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -65,8 +79,10 @@ import com.ustaka.toolbox.data.AppPreferencesStore
 import com.ustaka.toolbox.data.AppPrefs
 import com.ustaka.toolbox.data.HistoryEntry
 import com.ustaka.toolbox.domain.Calculations
+import com.ustaka.toolbox.domain.ConverterCategory
 import com.ustaka.toolbox.domain.ProfessionGuide
 import com.ustaka.toolbox.domain.ProfessionsCatalog
+import com.ustaka.toolbox.domain.UnitConverter
 import com.ustaka.toolbox.measurement.ArCoreCapabilities
 import com.ustaka.toolbox.measurement.DigitalLevelSensor
 import com.ustaka.toolbox.measurement.LevelReading
@@ -84,13 +100,19 @@ import java.util.Locale
 import java.util.concurrent.Executors
 import kotlin.math.abs
 
-private val Navy = Color(0xFF10172B)
-private val Panel = Color(0xFF1C2948)
-private val PanelElevated = Color(0xFF24365D)
+// Flagship Obsidian / Titanium / Cyan / Brushed Gold palette
+private val Obsidian = Color(0xFF090E1C)
+private val SurfaceDark = Color(0xFF0E1629)
+private val CardGlass = Color(0xFF131E38)
+private val CardElevated = Color(0xFF192748)
+private val Hairline = Color.White.copy(alpha = 0.08f)
 private val Cyan = Color(0xFF22C7E8)
+private val CyanSoft = Color(0xFF22C7E8).copy(alpha = 0.14f)
 private val Gold = Color(0xFFFFC65C)
-private val GreenOk = Color(0xFF39D98A)
-private val RedWarn = Color(0xFFFF6B6B)
+private val GoldSoft = Color(0xFFFFC65C).copy(alpha = 0.14f)
+private val Emerald = Color(0xFF39D98A)
+private val Coral = Color(0xFFFF6B6B)
+private val TextMuted = Color(0xFF96A3BE)
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -102,20 +124,71 @@ class MainActivity : ComponentActivity() {
 
 private enum class Page { HOME, CAMERA, MEASURE, CALCULATORS, AI, DEVICES, PROFESSIONS, HISTORY }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun UstakaApp() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val prefs by AppPreferencesStore.observe(context).collectAsState(initial = AppPrefs())
 
     var page by remember { mutableStateOf(Page.HOME) }
     var calculatorInitialTab by remember { mutableIntStateOf(0) }
+    var measureInitialTab by remember { mutableIntStateOf(0) }
     var aiDraftPrompt by remember { mutableStateOf("") }
+    var showUpdateSheet by remember { mutableStateOf(false) }
+
+    // Shared OTA update state
+    var checkingUpdate by remember { mutableStateOf(false) }
+    var updateMessage by remember { mutableStateOf("Актуальная версия ${BuildConfig.VERSION_NAME}") }
+    var availableUpdate by remember { mutableStateOf<AppUpdate?>(null) }
+    var downloadProgress by remember { mutableStateOf<Int?>(null) }
+    var downloadedApk by remember { mutableStateOf<File?>(null) }
+    var shaVerified by remember { mutableStateOf<Boolean?>(null) }
+
+    val activeRepo = UpdateManager.resolveRepository(prefs.githubRepository)
+
+    fun runUpdateCheck() {
+        checkingUpdate = true
+        updateMessage = "Проверка GitHub Releases…"
+        scope.launch {
+            try {
+                val update = UpdateManager.check(prefs.githubRepository, prefs.githubToken)
+                AppPreferencesStore.setLastUpdateCheckMs(context, System.currentTimeMillis())
+                availableUpdate = update
+                downloadedApk = null
+                shaVerified = null
+                updateMessage = if (update == null) {
+                    "Актуальная версия ${BuildConfig.VERSION_NAME}"
+                } else {
+                    "Доступно обновление ${update.version}"
+                }
+            } catch (e: Exception) {
+                updateMessage = e.message ?: "Не удалось проверить обновления"
+            } finally {
+                checkingUpdate = false
+            }
+        }
+    }
+
+    LaunchedEffect(activeRepo) {
+        if (prefs.autoUpdateEnabled && UpdateManager.isRepositoryConfigured(activeRepo)) {
+            runUpdateCheck()
+        }
+    }
 
     val saveHistory: (String, String) -> Unit = { category, text ->
+        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
         scope.launch {
             AppPreferencesStore.addHistory(context, category, text)
             Toast.makeText(context, "Сохранено в историю", Toast.LENGTH_SHORT).show()
+        }
+    }
+
+    val navigateTo: (Page) -> Unit = { target ->
+        if (page != target) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            page = target
         }
     }
 
@@ -123,88 +196,197 @@ private fun UstakaApp() {
         colorScheme = darkColorScheme(
             primary = Cyan,
             secondary = Gold,
-            background = Navy,
-            surface = Panel,
-            onPrimary = Navy,
+            background = Obsidian,
+            surface = SurfaceDark,
+            surfaceVariant = CardGlass,
+            onPrimary = Obsidian,
             onBackground = Color.White,
             onSurface = Color.White
         )
     ) {
         Scaffold(
-            containerColor = Navy,
+            containerColor = Obsidian,
             bottomBar = {
-                NavigationBar(containerColor = Panel) {
-                    val navItems = listOf(
-                        Page.HOME to ("Главная" to Icons.Default.Home),
-                        Page.CAMERA to ("Камера" to Icons.Default.CameraAlt),
-                        Page.MEASURE to ("Замеры" to Icons.Default.Straighten),
-                        Page.AI to ("Gemini" to Icons.Default.AutoAwesome)
-                    )
-                    navItems.forEach { (target, meta) ->
-                        NavigationBarItem(
-                            selected = page == target,
-                            onClick = { page = target },
-                            icon = { Icon(meta.second, contentDescription = meta.first) },
-                            label = { Text(meta.first, fontSize = 10.sp) }
+                FloatingNavBar(
+                    current = page,
+                    onSelect = navigateTo
+                )
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                Crossfade(targetState = page, animationSpec = tween(220), label = "page_transition") { current ->
+                    when (current) {
+                        Page.HOME -> HomeScreen(
+                            prefs = prefs,
+                            activeRepo = activeRepo,
+                            checkingUpdate = checkingUpdate,
+                            updateMessage = updateMessage,
+                            availableUpdate = availableUpdate,
+                            downloadProgress = downloadProgress,
+                            downloadedApk = downloadedApk,
+                            onOpenSettings = { showUpdateSheet = true },
+                            onOpen = navigateTo,
+                            onOpenCalculatorTab = { tab ->
+                                calculatorInitialTab = tab
+                                navigateTo(Page.CALCULATORS)
+                            },
+                            onOpenMeasureTab = { tab ->
+                                measureInitialTab = tab
+                                navigateTo(Page.MEASURE)
+                            },
+                            onInstallOrDownload = {
+                                val apk = downloadedApk
+                                val upd = availableUpdate
+                                if (apk != null) {
+                                    UpdateManager.installApk(context, apk)
+                                } else if (upd != null) {
+                                    scope.launch {
+                                        UpdateManager.downloadApk(context, upd, prefs.githubToken).collect { state ->
+                                            when (state) {
+                                                is DownloadState.Progress -> downloadProgress = state.percent
+                                                is DownloadState.Completed -> {
+                                                    downloadProgress = null
+                                                    downloadedApk = state.file
+                                                    shaVerified = state.shaVerified
+                                                    updateMessage = if (state.shaVerified == true) {
+                                                        "SHA-256 подтверждён. Готово к установке."
+                                                    } else {
+                                                        "APK скачан. Нажми «Установить»."
+                                                    }
+                                                    UpdateManager.installApk(context, state.file)
+                                                }
+                                                is DownloadState.Error -> {
+                                                    downloadProgress = null
+                                                    updateMessage = state.message
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    runUpdateCheck()
+                                }
+                            }
+                        )
+                        Page.CAMERA -> CameraScreen(
+                            onAskGemini = { hint ->
+                                aiDraftPrompt = hint
+                                navigateTo(Page.AI)
+                            }
+                        )
+                        Page.MEASURE -> MeasureScreen(
+                            initialTab = measureInitialTab,
+                            prefs = prefs,
+                            onSave = { saveHistory("Замеры", it) },
+                            onSaveCalibration = { pitch, roll ->
+                                scope.launch { AppPreferencesStore.setLevelCalibration(context, pitch, roll) }
+                            }
+                        )
+                        Page.CALCULATORS -> CalculatorsScreen(
+                            initialTab = calculatorInitialTab,
+                            onSave = { cat, text -> saveHistory(cat, text) }
+                        )
+                        Page.AI -> AiScreen(
+                            prefs = prefs,
+                            initialPrompt = aiDraftPrompt,
+                            onConsumePrompt = { aiDraftPrompt = "" },
+                            onSaveEndpoint = { url -> scope.launch { AppPreferencesStore.setGeminiEndpoint(context, url) } }
+                        )
+                        Page.DEVICES -> DevicesScreen(
+                            onBack = { navigateTo(Page.HOME) },
+                            onSave = { saveHistory("OBD-II", it) }
+                        )
+                        Page.PROFESSIONS -> ProfessionsScreen(
+                            onBack = { navigateTo(Page.HOME) },
+                            onOpenCalculator = { tab ->
+                                calculatorInitialTab = tab
+                                navigateTo(Page.CALCULATORS)
+                            },
+                            onAskGemini = { prompt ->
+                                aiDraftPrompt = prompt
+                                navigateTo(Page.AI)
+                            }
+                        )
+                        Page.HISTORY -> HistoryScreen(
+                            history = prefs.history,
+                            onBack = { navigateTo(Page.HOME) },
+                            onDelete = { id -> scope.launch { AppPreferencesStore.deleteHistoryItem(context, id) } },
+                            onClearAll = { scope.launch { AppPreferencesStore.clearHistory(context) } }
                         )
                     }
                 }
             }
-        ) { padding ->
-            Column(Modifier.fillMaxSize().padding(padding)) {
-                when (page) {
-                    Page.HOME -> HomeScreen(
-                        prefs = prefs,
-                        onOpen = { page = it },
-                        onOpenCalculatorTab = { tab ->
-                            calculatorInitialTab = tab
-                            page = Page.CALCULATORS
-                        }
+        }
+
+        if (showUpdateSheet) {
+            UpdateSettingsSheet(
+                prefs = prefs,
+                activeRepo = activeRepo,
+                checking = checkingUpdate,
+                statusMessage = updateMessage,
+                availableUpdate = availableUpdate,
+                shaVerified = shaVerified,
+                onDismiss = { showUpdateSheet = false },
+                onSaveAndCheck = { repo, token, auto ->
+                    scope.launch {
+                        AppPreferencesStore.setGithubRepository(context, repo)
+                        AppPreferencesStore.setGithubToken(context, token)
+                        AppPreferencesStore.setAutoUpdateEnabled(context, auto)
+                        UpdateCheckWorker.schedule(context, auto)
+                        runUpdateCheck()
+                    }
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun FloatingNavBar(
+    current: Page,
+    onSelect: (Page) -> Unit
+) {
+    val navItems = listOf(
+        Triple(Page.HOME, "Главная", Icons.Default.Home),
+        Triple(Page.CAMERA, "Камера", Icons.Default.CameraAlt),
+        Triple(Page.MEASURE, "Замеры", Icons.Default.Straighten),
+        Triple(Page.CALCULATORS, "Расчёты", Icons.Default.Calculate),
+        Triple(Page.AI, "AI", Icons.Default.AutoAwesome)
+    )
+    Surface(
+        color = SurfaceDark.copy(alpha = 0.96f),
+        shadowElevation = 12.dp,
+        border = BorderStroke(1.dp, Hairline),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceAround,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            navItems.forEach { (target, label, icon) ->
+                val selected = current == target
+                Column(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(if (selected) CyanSoft else Color.Transparent)
+                        .clickable { onSelect(target) }
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = if (selected) Cyan else TextMuted,
+                        modifier = Modifier.size(21.dp)
                     )
-                    Page.CAMERA -> CameraScreen(
-                        onAskGemini = { hint ->
-                            aiDraftPrompt = hint
-                            page = Page.AI
-                        }
-                    )
-                    Page.MEASURE -> MeasureScreen(
-                        prefs = prefs,
-                        onSave = { saveHistory("Замеры", it) },
-                        onSaveCalibration = { pitch, roll ->
-                            scope.launch { AppPreferencesStore.setLevelCalibration(context, pitch, roll) }
-                        }
-                    )
-                    Page.CALCULATORS -> CalculatorsScreen(
-                        initialTab = calculatorInitialTab,
-                        onBack = { page = Page.HOME },
-                        onSave = { cat, text -> saveHistory(cat, text) }
-                    )
-                    Page.AI -> AiScreen(
-                        prefs = prefs,
-                        initialPrompt = aiDraftPrompt,
-                        onConsumePrompt = { aiDraftPrompt = "" },
-                        onSaveEndpoint = { url -> scope.launch { AppPreferencesStore.setGeminiEndpoint(context, url) } }
-                    )
-                    Page.DEVICES -> DevicesScreen(
-                        onBack = { page = Page.HOME },
-                        onSave = { saveHistory("OBD-II", it) }
-                    )
-                    Page.PROFESSIONS -> ProfessionsScreen(
-                        onBack = { page = Page.HOME },
-                        onOpenCalculator = { tab ->
-                            calculatorInitialTab = tab
-                            page = Page.CALCULATORS
-                        },
-                        onAskGemini = { prompt ->
-                            aiDraftPrompt = prompt
-                            page = Page.AI
-                        }
-                    )
-                    Page.HISTORY -> HistoryScreen(
-                        history = prefs.history,
-                        onBack = { page = Page.HOME },
-                        onDelete = { id -> scope.launch { AppPreferencesStore.deleteHistoryItem(context, id) } },
-                        onClearAll = { scope.launch { AppPreferencesStore.clearHistory(context) } }
+                    Text(
+                        text = label,
+                        fontSize = 10.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = if (selected) Cyan else TextMuted
                     )
                 }
             }
@@ -213,311 +395,481 @@ private fun UstakaApp() {
 }
 
 @Composable
-private fun Header(
+private fun BrandTopBar(
     title: String,
-    subtitle: String = "Личная мастерская мастера",
-    onBack: (() -> Unit)? = null
+    subtitle: String,
+    onBack: (() -> Unit)? = null,
+    actions: @Composable RowScope.() -> Unit = {}
 ) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Panel)
-            .padding(horizontal = 16.dp, vertical = 14.dp),
+            .padding(horizontal = 16.dp, vertical = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         if (onBack != null) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад", tint = Cyan)
+            Surface(
+                color = CardGlass,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.size(40.dp).clickable { onBack() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, "Назад", tint = Cyan, modifier = Modifier.size(20.dp))
+                }
             }
-            Spacer(Modifier.width(4.dp))
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(
-                "USTAKA TOOLBOX · v${BuildConfig.VERSION_NAME}",
-                color = Cyan,
+                text = title,
+                color = Color.White,
+                fontSize = 21.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 1.5.sp,
-                fontSize = 11.sp
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
-            Text(title, color = Color.White, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-            Text(subtitle, color = Color.LightGray, fontSize = 12.sp)
+            Text(
+                text = subtitle,
+                color = TextMuted,
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
         }
+        Row(verticalAlignment = Alignment.CenterVertically, content = actions)
     }
 }
 
 @Composable
 private fun HomeScreen(
     prefs: AppPrefs,
+    activeRepo: String,
+    checkingUpdate: Boolean,
+    updateMessage: String,
+    availableUpdate: AppUpdate?,
+    downloadProgress: Int?,
+    downloadedApk: File?,
+    onOpenSettings: () -> Unit,
     onOpen: (Page) -> Unit,
-    onOpenCalculatorTab: (Int) -> Unit
+    onOpenCalculatorTab: (Int) -> Unit,
+    onOpenMeasureTab: (Int) -> Unit,
+    onInstallOrDownload: () -> Unit
 ) {
     Column(
-        Modifier
+        modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        Header("Твой цифровой чемодан", "Измеряй · Распознавай · Рассчитывай · Спрашивай")
-
-        Card(
-            colors = CardDefaults.cardColors(containerColor = PanelElevated),
-            shape = RoundedCornerShape(22.dp)
+        // Sleek Top Header
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(
-                Modifier.fillMaxWidth().padding(18.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text("AI-ПОМОЩНИК И СКАНЕР", color = Cyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                Text("Что будем делать сегодня?", color = Color.White, fontSize = 21.sp, fontWeight = FontWeight.Bold)
-                Text(
-                    "Живое распознавание объектов ML Kit, цифровой уровень, OBD-II и автообновления из GitHub.",
-                    color = Color.LightGray,
-                    fontSize = 13.sp
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Button(onClick = { onOpen(Page.CAMERA) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Камера")
-                    }
-                    OutlinedButton(onClick = { onOpenCalculatorTab(1) }, modifier = Modifier.weight(1f)) {
-                        Icon(Icons.Default.Bolt, null, tint = Gold, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text("Электрика", color = Gold)
-                    }
-                }
-            }
-        }
-
-        UpdateCard(prefs = prefs)
-
-        Text("ИНСТРУМЕНТЫ", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp, letterSpacing = 1.sp)
-        val tiles = listOf(
-            Triple("Замеры и уровень", Icons.Default.Straighten, Page.MEASURE),
-            Triple("Умная камера", Icons.Default.CameraAlt, Page.CAMERA),
-            Triple("Калькуляторы (4)", Icons.Default.Calculate, Page.CALCULATORS),
-            Triple("Gemini AI", Icons.Default.AutoAwesome, Page.AI),
-            Triple("Bluetooth / OBD-II", Icons.Default.Bluetooth, Page.DEVICES),
-            Triple("12 профессий", Icons.Default.Handyman, Page.PROFESSIONS),
-            Triple("История (${prefs.history.size})", Icons.Default.History, Page.HISTORY)
-        )
-        tiles.chunked(2).forEach { row ->
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                row.forEach { tile ->
-                    Card(
-                        Modifier.weight(1f).clickable { onOpen(tile.third) },
-                        colors = CardDefaults.cardColors(containerColor = Panel),
-                        shape = RoundedCornerShape(16.dp)
+            Image(
+                painter = painterResource(R.drawable.ic_3d_trades),
+                contentDescription = "USTAKA",
+                modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)),
+                contentScale = ContentScale.Crop
+            )
+            Spacer(Modifier.width(10.dp))
+            Column(Modifier.weight(1f)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text("USTAKA", color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp, fontSize = 15.sp)
+                    Box(
+                        Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(GoldSoft)
+                            .border(1.dp, Gold.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                            .padding(horizontal = 5.dp, vertical = 1.dp)
                     ) {
-                        Column(
-                            Modifier.fillMaxWidth().padding(16.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Icon(tile.second, null, tint = Cyan, modifier = Modifier.size(28.dp))
-                            Text(tile.first, color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
-                        }
+                        Text("PRO", color = Gold, fontSize = 9.sp, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.sp)
                     }
                 }
-                if (row.size == 1) Spacer(Modifier.weight(1f))
+                Text("v${BuildConfig.VERSION_NAME} · ${activeRepo.substringAfter('/').ifBlank { "TOOLBOX" }}", color = TextMuted, fontSize = 10.sp)
+            }
+            Surface(
+                color = CardGlass,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.size(38.dp).clickable { onOpen(Page.HISTORY) }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.History, "История", tint = Cyan, modifier = Modifier.size(18.dp))
+                }
+            }
+            Spacer(Modifier.width(8.dp))
+            Surface(
+                color = CardGlass,
+                shape = CircleShape,
+                border = BorderStroke(1.dp, Hairline),
+                modifier = Modifier.size(38.dp).clickable { onOpenSettings() }
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(Icons.Default.Settings, "Настройки", tint = Gold, modifier = Modifier.size(18.dp))
+                }
             }
         }
 
-        Text(
-            "Офлайн-модули (расчёты, уровень, ML Kit, OBD-II, история) работают без интернета.",
-            color = Color.LightGray,
-            fontSize = 11.sp
+        // Compact 1-Row OTA Status Pill
+        val hasUpdate = availableUpdate != null
+        Surface(
+            color = if (hasUpdate) CyanSoft else CardGlass,
+            shape = RoundedCornerShape(14.dp),
+            border = BorderStroke(1.dp, if (hasUpdate) Cyan.copy(alpha = 0.5f) else Hairline),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .clickable { if (hasUpdate || downloadedApk != null) onInstallOrDownload() else onOpenSettings() }
+        ) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (hasUpdate) Gold else Emerald)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (checkingUpdate) "Проверка обновлений GitHub…" else updateMessage,
+                        color = if (hasUpdate) Color.White else TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = if (hasUpdate) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = when {
+                            downloadedApk != null -> "Установить"
+                            hasUpdate -> "Обновить"
+                            else -> "GitHub"
+                        },
+                        color = if (hasUpdate) Gold else Cyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                downloadProgress?.let { pct ->
+                    Spacer(Modifier.height(6.dp))
+                    LinearProgressIndicator(
+                        progress = { pct / 100f },
+                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
+                        color = Cyan,
+                        trackColor = Color.White.copy(alpha = 0.1f)
+                    )
+                }
+            }
+        }
+
+        // Cinematic Hero Banner
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp)
+                .height(178.dp)
+                .clip(RoundedCornerShape(24.dp))
+                .border(1.dp, Hairline, RoundedCornerShape(24.dp))
+        ) {
+            Image(
+                painter = painterResource(R.drawable.hero_workshop),
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.horizontalGradient(
+                            colors = listOf(
+                                Obsidian.copy(alpha = 0.94f),
+                                Obsidian.copy(alpha = 0.72f),
+                                Color.Transparent
+                            )
+                        )
+                    )
+            )
+            Column(
+                modifier = Modifier.fillMaxSize().padding(18.dp),
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    MiniBadge("ОФЛАЙН-ГОТОВ", Emerald)
+                    MiniBadge("12 ПРОФЕССИЙ", Cyan)
+                }
+                Column {
+                    Text(
+                        "Твоя премиум\nмастерская",
+                        color = Color.White,
+                        fontSize = 23.sp,
+                        lineHeight = 26.sp,
+                        fontWeight = FontWeight.ExtraBold
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    Text("Измеряй · Распознавай · Рассчитывай", color = TextMuted, fontSize = 11.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Button(
+                        onClick = { onOpen(Page.CAMERA) },
+                        shape = RoundedCornerShape(12.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(15.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("AI-сканер", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = { onOpenMeasureTab(1) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, Gold.copy(alpha = 0.6f)),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text("Уровень 0°", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                    }
+                }
+            }
+        }
+
+        // Quick Action Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            QuickChip("Электрика", Icons.Default.Bolt, Gold) { onOpenCalculatorTab(1) }
+            QuickChip("Плитка", Icons.Default.GridView, Cyan) { onOpenCalculatorTab(0) }
+            QuickChip("Крыша", Icons.Default.Roofing, Cyan) { onOpenCalculatorTab(2) }
+            QuickChip("Угол 90°", Icons.Default.SquareFoot, Cyan) { onOpenCalculatorTab(3) }
+            QuickChip("Конвертер", Icons.Default.SwapHoriz, Emerald) { onOpenCalculatorTab(4) }
+            QuickChip("История (${prefs.history.size})", Icons.Default.History, TextMuted) { onOpen(Page.HISTORY) }
+        }
+
+        // Section Label
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                "ИНСТРУМЕНТЫ",
+                color = Color.White,
+                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                letterSpacing = 1.6.sp,
+                modifier = Modifier.weight(1f)
+            )
+            Text("6 модулей", color = TextMuted, fontSize = 11.sp)
+        }
+
+        // 2x3 Photorealistic 3D Tool Grid
+        val tiles = listOf(
+            ToolTile("Замеры и уровень", "Комната · 0° · ARCore", R.drawable.ic_3d_measure, Cyan) { onOpen(Page.MEASURE) },
+            ToolTile("Умная камера AI", "ML Kit · фонарь · зум", R.drawable.ic_3d_camera, Cyan) { onOpen(Page.CAMERA) },
+            ToolTile("Калькуляторы", "5 инженерных вкладок", R.drawable.ic_3d_calc, Gold) { onOpenCalculatorTab(0) },
+            ToolTile("OBD-II / Bluetooth", "ELM327 · PID · DTC", R.drawable.ic_3d_obd, Gold) { onOpen(Page.DEVICES) },
+            ToolTile("Gemini AI", "Эксперт по задачам", R.drawable.ic_3d_ai, Cyan) { onOpen(Page.AI) },
+            ToolTile("12 профессий", "Нормы и подсказки", R.drawable.ic_3d_trades, Emerald) { onOpen(Page.PROFESSIONS) }
         )
+        Column(
+            modifier = Modifier.padding(horizontal = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            tiles.chunked(2).forEach { pair ->
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    pair.forEach { tile ->
+                        ToolCard3D(tile, modifier = Modifier.weight(1f))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private data class ToolTile(
+    val title: String,
+    val subtitle: String,
+    @DrawableRes val iconRes: Int,
+    val accent: Color,
+    val onClick: () -> Unit
+)
+
+@Composable
+private fun ToolCard3D(tile: ToolTile, modifier: Modifier = Modifier) {
+    Surface(
+        color = CardGlass,
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Hairline),
+        modifier = modifier.clickable { tile.onClick() }
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(tile.iconRes),
+                    contentDescription = tile.title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(56.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .border(1.dp, Hairline, RoundedCornerShape(14.dp))
+                )
+                Spacer(Modifier.weight(1f))
+                Icon(
+                    Icons.Default.NorthEast,
+                    contentDescription = null,
+                    tint = tile.accent.copy(alpha = 0.7f),
+                    modifier = Modifier.size(16.dp)
+                )
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(tile.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(tile.subtitle, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
     }
 }
 
 @Composable
-private fun UpdateCard(prefs: AppPrefs) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
+private fun MiniBadge(text: String, color: Color) {
+    Box(
+        modifier = Modifier
+            .clip(RoundedCornerShape(8.dp))
+            .background(color.copy(alpha = 0.16f))
+            .border(1.dp, color.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+            .padding(horizontal = 8.dp, vertical = 3.dp)
+    ) {
+        Text(text, color = color, fontSize = 9.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+    }
+}
 
+@Composable
+private fun QuickChip(label: String, icon: ImageVector, tint: Color, onClick: () -> Unit) {
+    Surface(
+        color = CardGlass,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Hairline),
+        modifier = Modifier.clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(icon, null, tint = tint, modifier = Modifier.size(15.dp))
+            Text(label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun UpdateSettingsSheet(
+    prefs: AppPrefs,
+    activeRepo: String,
+    checking: Boolean,
+    statusMessage: String,
+    availableUpdate: AppUpdate?,
+    shaVerified: Boolean?,
+    onDismiss: () -> Unit,
+    onSaveAndCheck: (repo: String, token: String, auto: Boolean) -> Unit
+) {
     val notifLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+    val context = LocalContext.current
 
-    var checking by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("Автопроверка GitHub Releases включена") }
-    var available by remember { mutableStateOf<AppUpdate?>(null) }
-    var downloadProgress by remember { mutableStateOf<Int?>(null) }
-    var downloadedApk by remember { mutableStateOf<File?>(null) }
-    var shaVerified by remember { mutableStateOf<Boolean?>(null) }
-    var showSettings by remember { mutableStateOf(false) }
-    var repoDraft by remember { mutableStateOf(prefs.githubRepository) }
-    var tokenDraft by remember { mutableStateOf(prefs.githubToken) }
+    var repoDraft by remember(prefs.githubRepository) { mutableStateOf(prefs.githubRepository.ifBlank { activeRepo }) }
+    var tokenDraft by remember(prefs.githubToken) { mutableStateOf(prefs.githubToken) }
+    var autoDraft by remember(prefs.autoUpdateEnabled) { mutableStateOf(prefs.autoUpdateEnabled) }
 
-    val activeRepo = UpdateManager.resolveRepository(prefs.githubRepository)
-
-    LaunchedEffect(prefs.githubRepository, prefs.githubToken) {
-        repoDraft = prefs.githubRepository
-        tokenDraft = prefs.githubToken
-    }
-
-    fun runCheck() {
-        checking = true
-        message = "Проверяем GitHub Releases…"
-        scope.launch {
-            try {
-                val update = UpdateManager.check(prefs.githubRepository, prefs.githubToken)
-                AppPreferencesStore.setLastUpdateCheckMs(context, System.currentTimeMillis())
-                available = update
-                downloadedApk = null
-                shaVerified = null
-                message = if (update == null) {
-                    "Установлена актуальная версия (${BuildConfig.VERSION_NAME})."
-                } else {
-                    "Найдена новая версия ${update.version}"
-                }
-            } catch (e: Exception) {
-                message = e.message ?: "Не удалось проверить обновления."
-            } finally {
-                checking = false
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = SurfaceDark,
+        dragHandle = { BottomSheetDefaults.DragHandle(color = TextMuted.copy(alpha = 0.4f)) }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Text("Настройки и обновления", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(statusMessage, color = Cyan, fontSize = 12.sp)
+            if (shaVerified == true) {
+                Text("Последний APK прошёл проверку SHA-256.", color = Emerald, fontSize = 11.sp)
             }
-        }
-    }
-
-    LaunchedEffect(activeRepo) {
-        if (prefs.autoUpdateEnabled && UpdateManager.isRepositoryConfigured(activeRepo)) {
-            runCheck()
-        } else if (!UpdateManager.isRepositoryConfigured(activeRepo)) {
-            message = "Укажи GitHub-репозиторий (user/USTAKA-TOOLBOX) для автообновлений."
-        }
-    }
-
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(16.dp)) {
-        Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.SystemUpdate, null, tint = Cyan)
-                Spacer(Modifier.width(8.dp))
-                Text("Обновления с GitHub", color = Color.White, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                IconButton(onClick = { showSettings = !showSettings }) {
-                    Icon(Icons.Default.Settings, contentDescription = "Настройки GitHub", tint = Gold)
+            availableUpdate?.notes?.takeIf { it.isNotBlank() }?.let { notes ->
+                Card(colors = CardDefaults.cardColors(containerColor = CardGlass)) {
+                    Text(notes.take(400), color = TextMuted, fontSize = 11.sp, modifier = Modifier.padding(12.dp))
                 }
             }
 
-            Text(message, color = Color.LightGray, fontSize = 12.sp)
-            if (UpdateManager.isRepositoryConfigured(activeRepo)) {
-                Text("Репозиторий: $activeRepo", color = Cyan, fontSize = 11.sp)
-            }
+            OutlinedTextField(
+                value = repoDraft,
+                onValueChange = { repoDraft = it },
+                label = { Text("GitHub repo (owner/name)") },
+                placeholder = { Text("gpishka3-blip/instr-ustaka-") },
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
+            OutlinedTextField(
+                value = tokenDraft,
+                onValueChange = { tokenDraft = it },
+                label = { Text("Fine-Grained токен (приватный репо)") },
+                placeholder = { Text("github_pat_... (Contents: Read-only)") },
+                visualTransformation = PasswordVisualTransformation(),
+                singleLine = true,
+                modifier = Modifier.fillMaxWidth()
+            )
 
-            if (showSettings) {
-                OutlinedTextField(
-                    value = repoDraft,
-                    onValueChange = { repoDraft = it },
-                    label = { Text("GitHub repo (owner/name)") },
-                    placeholder = { Text("username/USTAKA-TOOLBOX") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = tokenDraft,
-                    onValueChange = { tokenDraft = it },
-                    label = { Text("Токен для приватного репо (опционально)") },
-                    placeholder = { Text("github_pat_... (Contents: Read-only)") },
-                    visualTransformation = PasswordVisualTransformation(),
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    "Оставь пустым для публичного репо. Для приватного создай Fine-Grained token только на этот репозиторий с правом Contents: Read-only.",
-                    color = Color.LightGray,
-                    fontSize = 11.sp
-                )
-                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
-                    Text("Фоновая автопроверка (12 ч)", color = Color.White, fontSize = 12.sp, modifier = Modifier.weight(1f))
-                    Switch(
-                        checked = prefs.autoUpdateEnabled,
-                        onCheckedChange = { enabled ->
-                            scope.launch {
-                                AppPreferencesStore.setAutoUpdateEnabled(context, enabled)
-                                UpdateCheckWorker.schedule(context, enabled)
-                            }
-                            if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            }
+            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
+                Column(Modifier.weight(1f)) {
+                    Text("Фоновая автопроверка (12 ч)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text("Уведомит при появлении нового релиза", color = TextMuted, fontSize = 11.sp)
+                }
+                Switch(
+                    checked = autoDraft,
+                    onCheckedChange = { enabled ->
+                        autoDraft = enabled
+                        if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         }
-                    )
-                }
-                Button(
-                    onClick = {
-                        scope.launch {
-                            AppPreferencesStore.setGithubRepository(context, repoDraft)
-                            AppPreferencesStore.setGithubToken(context, tokenDraft)
-                            showSettings = false
-                            runCheck()
-                        }
-                    },
-                    modifier = Modifier.fillMaxWidth()
-                ) { Text("Сохранить репозиторий и проверить") }
+                    }
+                )
             }
 
             Button(
-                enabled = !checking && downloadProgress == null,
-                onClick = { runCheck() },
-                modifier = Modifier.fillMaxWidth()
-            ) { Text(if (checking) "Проверка…" else "Проверить обновления") }
-
-            downloadProgress?.let { pct ->
-                LinearProgressIndicator(
-                    progress = { pct / 100f },
-                    modifier = Modifier.fillMaxWidth(),
-                    color = Cyan
-                )
-                Text("Скачивание APK: $pct%", color = Cyan, fontSize = 12.sp)
+                enabled = !checking,
+                onClick = { onSaveAndCheck(repoDraft, tokenDraft, autoDraft) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Text(if (checking) "Проверка…" else "Сохранить и проверить", fontWeight = FontWeight.Bold)
             }
 
-            available?.let { update ->
-                if (update.notes.isNotBlank()) {
-                    Text(update.notes.take(400), color = Color.LightGray, fontSize = 12.sp)
-                }
-                val apkFile = downloadedApk
-                if (apkFile == null) {
-                    Button(
-                        enabled = downloadProgress == null,
-                        onClick = {
-                            scope.launch {
-                                UpdateManager.downloadApk(context, update, prefs.githubToken).collect { state ->
-                                    when (state) {
-                                        is DownloadState.Progress -> downloadProgress = state.percent
-                                        is DownloadState.Completed -> {
-                                            downloadProgress = null
-                                            downloadedApk = state.file
-                                            shaVerified = state.shaVerified
-                                            message = when (state.shaVerified) {
-                                                true -> "APK скачан и проверен по SHA-256."
-                                                else -> "APK скачан. Готов к установке."
-                                            }
-                                            UpdateManager.installApk(context, state.file)
-                                        }
-                                        is DownloadState.Error -> {
-                                            downloadProgress = null
-                                            message = state.message
-                                        }
-                                    }
-                                }
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) { Text("Скачать и установить ${update.version}") }
-                } else {
-                    Button(
-                        onClick = {
-                            val launched = UpdateManager.installApk(context, apkFile)
-                            if (!launched) {
-                                message = "Разреши установку из этого приложения в настройках Android, затем нажми снова."
-                            }
-                        },
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        val badge = if (shaVerified == true) " (SHA-256 OK)" else ""
-                        Text("Установить ${update.version}$badge")
-                    }
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardGlass),
+                border = BorderStroke(1.dp, Hairline)
+            ) {
+                Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("ДИАГНОСТИКА ПРИЛОЖЕНИЯ", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                    Text("Версия: ${BuildConfig.VERSION_NAME} (code ${BuildConfig.VERSION_CODE})", color = Color.White, fontSize = 12.sp)
+                    Text("Записей в истории: ${prefs.history.size}", color = TextMuted, fontSize = 12.sp)
+                    Text("Android SDK: ${Build.VERSION.SDK_INT}", color = TextMuted, fontSize = 12.sp)
                 }
             }
+            Spacer(Modifier.height(18.dp))
         }
     }
 }
@@ -557,21 +909,36 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
     }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Умная камера AI", "CameraX + ML Kit распознавание объектов в реальном времени")
+        BrandTopBar("Умная камера AI", "CameraX + ML Kit распознавание объектов")
         if (!granted) {
             Column(
-                Modifier.fillMaxSize().padding(24.dp),
+                Modifier.fillMaxSize().padding(28.dp),
                 verticalArrangement = Arrangement.Center,
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                Icon(Icons.Default.CameraAlt, null, tint = Cyan, modifier = Modifier.size(56.dp))
-                Spacer(Modifier.height(12.dp))
-                Text("Разреши доступ к камере для анализа и прицела", color = Color.White)
-                Spacer(Modifier.height(12.dp))
-                Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }) { Text("Разрешить камеру") }
+                Image(
+                    painter = painterResource(R.drawable.ic_3d_camera),
+                    contentDescription = null,
+                    modifier = Modifier.size(96.dp).clip(RoundedCornerShape(24.dp))
+                )
+                Spacer(Modifier.height(16.dp))
+                Text("Нужен доступ к камере", color = Color.White, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Spacer(Modifier.height(6.dp))
+                Text("Для живого распознавания объектов, прицела и фонарика.", color = TextMuted, fontSize = 13.sp)
+                Spacer(Modifier.height(16.dp))
+                Button(onClick = { launcher.launch(Manifest.permission.CAMERA) }, shape = RoundedCornerShape(14.dp)) {
+                    Text("Разрешить камеру")
+                }
             }
         } else {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
+            Box(
+                Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+                    .clip(RoundedCornerShape(24.dp))
+                    .border(1.dp, Hairline, RoundedCornerShape(24.dp))
+            ) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
@@ -608,13 +975,12 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                     }
                 )
 
-                // Bounding box & crosshair overlay
                 Canvas(Modifier.fillMaxSize()) {
                     val cx = size.width / 2f
                     val cy = size.height / 2f
-                    drawLine(Cyan.copy(alpha = 0.7f), Offset(cx - 24f, cy), Offset(cx + 24f, cy), strokeWidth = 2f)
-                    drawLine(Cyan.copy(alpha = 0.7f), Offset(cx, cy - 24f), Offset(cx, cy + 24f), strokeWidth = 2f)
-                    drawCircle(Cyan.copy(alpha = 0.5f), radius = 14f, center = Offset(cx, cy), style = Stroke(width = 2f))
+                    drawLine(Cyan.copy(alpha = 0.75f), Offset(cx - 26f, cy), Offset(cx + 26f, cy), strokeWidth = 2f)
+                    drawLine(Cyan.copy(alpha = 0.75f), Offset(cx, cy - 26f), Offset(cx, cy + 26f), strokeWidth = 2f)
+                    drawCircle(Cyan.copy(alpha = 0.45f), radius = 16f, center = Offset(cx, cy), style = Stroke(width = 2f))
 
                     if (detectEnabled && detectionFrame.imageWidth > 0 && detectionFrame.imageHeight > 0) {
                         val sx = size.width / detectionFrame.imageWidth.toFloat()
@@ -630,30 +996,30 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                     }
                 }
 
-                // Controls overlay
+                // Bottom frosted control bar
                 Row(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Navy.copy(alpha = 0.78f))
-                        .padding(12.dp),
+                        .background(Obsidian.copy(alpha = 0.82f))
+                        .padding(10.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     FilterChip(
                         selected = detectEnabled,
                         onClick = { detectEnabled = !detectEnabled },
-                        label = { Text(if (detectEnabled) "ML ВКЛ" else "ML ПАУЗА") }
+                        label = { Text(if (detectEnabled) "ML ВКЛ" else "ПАУЗА", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = torchOn,
                         onClick = { torchOn = !torchOn },
-                        label = { Text("Фонарь") }
+                        label = { Text("Фонарь", fontSize = 11.sp) }
                     )
                     FilterChip(
                         selected = zoom2x,
                         onClick = { zoom2x = !zoom2x },
-                        label = { Text(if (zoom2x) "2×" else "1×") }
+                        label = { Text(if (zoom2x) "2×" else "1×", fontSize = 11.sp) }
                     )
                     Spacer(Modifier.weight(1f))
                     TextButton(onClick = {
@@ -665,39 +1031,38 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                         }
                         onAskGemini(summary)
                     }) {
-                        Text("Спросить AI", color = Cyan)
+                        Text("AI", color = Gold, fontWeight = FontWeight.Bold)
                     }
                 }
             }
 
-            val statusText = if (!detectEnabled) {
-                "Анализ поставлен на паузу."
-            } else if (detectionFrame.items.isEmpty()) {
-                "Объекты не найдены — наведи камеру на хорошо освещённый предмет."
-            } else {
-                "Найдено: " + detectionFrame.items.joinToString(" · ") {
+            val statusText = when {
+                !detectEnabled -> "Анализ поставлен на паузу."
+                detectionFrame.items.isEmpty() -> "Объекты не найдены — наведи камеру на хорошо освещённый предмет."
+                else -> "Найдено: " + detectionFrame.items.joinToString(" · ") {
                     "${it.label} ${(it.confidence * 100).toInt()}%"
                 }
             }
-            Text(statusText, color = Color.LightGray, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
+            Text(statusText, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
         }
     }
 }
 
 @Composable
 private fun MeasureScreen(
+    initialTab: Int,
     prefs: AppPrefs,
     onSave: (String) -> Unit,
     onSaveCalibration: (Double, Double) -> Unit
 ) {
-    var mode by remember { mutableIntStateOf(0) }
+    var mode by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
     val modes = listOf("Помещение", "Уровень", "ARCore")
 
     Column(Modifier.fillMaxSize()) {
-        Header("Замеры и уровень", "Геометрия комнат · цифровой уровень · диагностика ARCore")
-        TabRow(selectedTabIndex = mode, containerColor = Panel, contentColor = Cyan) {
+        BrandTopBar("Замеры и уровень", "Геометрия комнат · цифровой уровень · ARCore")
+        PrimaryTabRow(selectedTabIndex = mode, containerColor = SurfaceDark, contentColor = Cyan) {
             modes.forEachIndexed { idx, label ->
-                Tab(selected = mode == idx, onClick = { mode = idx }, text = { Text(label) })
+                Tab(selected = mode == idx, onClick = { mode = idx }, text = { Text(label, fontSize = 13.sp) })
             }
         }
         when (mode) {
@@ -731,15 +1096,22 @@ private fun RoomMeasureTab(onSave: (String) -> Unit) {
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        NumberField("Длина помещения (м)", length) { length = it }
-        NumberField("Ширина помещения (м)", width) { width = it }
-        NumberField("Высота потолка (м)", height) { height = it }
-        NumberField("Площадь окон и дверей (м²)", openings) { openings = it }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { NumberField("Длина (м)", length) { length = it } }
+            Box(Modifier.weight(1f)) { NumberField("Ширина (м)", width) { width = it } }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Box(Modifier.weight(1f)) { NumberField("Высота (м)", height) { height = it } }
+            Box(Modifier.weight(1f)) { NumberField("Проёмы (м²)", openings) { openings = it } }
+        }
 
-        ResultCard("Площадь пола / потолка", "%.2f м²".format(area))
+        // KPI hero row
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            KpiCard("ПОЛ", "%.2f м²".format(area), Cyan, Modifier.weight(1f))
+            KpiCard("СТЕНЫ ЧИСТ.", "%.2f м²".format(wallNet), Gold, Modifier.weight(1f))
+        }
         ResultCard("Периметр (плинтус)", "%.2f м".format(perimeter))
         ResultCard("Стены (без вычета проёмов)", "%.2f м²".format(wallGross))
-        ResultCard("Стены чистовые (с вычетом)", "%.2f м²".format(wallNet))
         ResultCard("Объём помещения", "%.2f м³".format(volume))
         ResultCard("Диагональ (проверка 90°)", "%.3f м".format(diagonal))
 
@@ -747,11 +1119,12 @@ private fun RoomMeasureTab(onSave: (String) -> Unit) {
             onClick = {
                 onSave("Помещение ${"%.2f".format(l)}×${"%.2f".format(w)}×${"%.2f".format(h)} м | пол ${"%.2f".format(area)} м² | стены чист. ${"%.2f".format(wallNet)} м² | диаг. ${"%.3f".format(diagonal)} м")
             },
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(48.dp)
         ) {
-            Icon(Icons.Default.Save, null)
+            Icon(Icons.Default.Save, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
-            Text("Сохранить расчёт")
+            Text("Сохранить расчёт", fontWeight = FontWeight.Bold)
         }
     }
 }
@@ -762,9 +1135,11 @@ private fun DigitalLevelTab(
     onSaveCalibration: (Double, Double) -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val sensor = remember { DigitalLevelSensor(context) }
     var reading by remember { mutableStateOf(LevelReading()) }
     var frozen by remember { mutableStateOf(false) }
+    var wasLevel by remember { mutableStateOf(false) }
 
     DisposableEffect(Unit) {
         sensor.start { r -> if (!frozen) reading = r }
@@ -774,6 +1149,13 @@ private fun DigitalLevelTab(
     val pitch = reading.pitchDeg - prefs.levelOffsetPitchDeg
     val roll = reading.rollDeg - prefs.levelOffsetRollDeg
     val isLevel = abs(pitch) < 0.5 && abs(roll) < 0.5
+
+    LaunchedEffect(isLevel) {
+        if (isLevel && !wasLevel && !frozen) {
+            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
+        wasLevel = isLevel
+    }
 
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
@@ -787,9 +1169,12 @@ private fun DigitalLevelTab(
 
         Box(
             modifier = Modifier
-                .size(210.dp)
-                .background(Panel, CircleShape)
-                .border(3.dp, if (isLevel) GreenOk else Cyan, CircleShape),
+                .size(220.dp)
+                .background(
+                    Brush.radialGradient(listOf(CardElevated, Obsidian)),
+                    CircleShape
+                )
+                .border(3.dp, if (isLevel) Emerald else Cyan, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Canvas(Modifier.fillMaxSize()) {
@@ -797,30 +1182,37 @@ private fun DigitalLevelTab(
                 val maxTilt = 15.0
                 val dx = ((roll.coerceIn(-maxTilt, maxTilt) / maxTilt) * (r * 0.68)).toFloat()
                 val dy = ((pitch.coerceIn(-maxTilt, maxTilt) / maxTilt) * (r * 0.68)).toFloat()
-                drawCircle(Color.White.copy(alpha = 0.2f), radius = 26f, style = Stroke(2f))
-                drawCircle(if (isLevel) GreenOk else Gold, radius = 20f, center = Offset(center.x + dx, center.y + dy))
+                drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, center.y), Offset(size.width, center.y), 1.5f)
+                drawLine(Color.White.copy(alpha = 0.08f), Offset(center.x, 0f), Offset(center.x, size.height), 1.5f)
+                drawCircle(Color.White.copy(alpha = 0.14f), radius = r * 0.55f, style = Stroke(1.5f))
+                drawCircle(Color.White.copy(alpha = 0.25f), radius = 26f, style = Stroke(2f))
+                drawCircle(if (isLevel) Emerald else Gold, radius = 20f, center = Offset(center.x + dx, center.y + dy))
             }
         }
 
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
+            KpiCard("PITCH (Y)", "%.1f°".format(pitch), if (isLevel) Emerald else Cyan, Modifier.weight(1f))
+            KpiCard("ROLL (X)", "%.1f°".format(roll), if (isLevel) Emerald else Gold, Modifier.weight(1f))
+        }
         ResultCard("Статус уровня", if (isLevel) "РОВНО (в допуске 0.5°)" else "Есть наклон")
-        ResultCard("Тангаж (Pitch / Y)", "%.1f°".format(pitch))
-        ResultCard("Крен (Roll / X)", "%.1f°".format(roll))
 
         Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.fillMaxWidth()) {
             Button(
                 onClick = { frozen = !frozen },
-                modifier = Modifier.weight(1f)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(46.dp)
             ) { Text(if (frozen) "Продолжить" else "Зафиксировать") }
             OutlinedButton(
                 onClick = {
                     onSaveCalibration(reading.pitchDeg, reading.rollDeg)
                     Toast.makeText(context, "Ноль откалиброван", Toast.LENGTH_SHORT).show()
                 },
-                modifier = Modifier.weight(1f)
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.weight(1f).height(46.dp)
             ) { Text("Задать 0°", color = Cyan) }
         }
         TextButton(onClick = { onSaveCalibration(0.0, 0.0) }) {
-            Text("Сбросить калибровку", color = Color.LightGray)
+            Text("Сбросить калибровку", color = TextMuted)
         }
     }
 }
@@ -841,12 +1233,16 @@ private fun ArCoreStatusTab() {
         ResultCard("Статус ARCore", status)
         Button(
             onClick = { status = ArCoreCapabilities.availability(context) },
-            modifier = Modifier.fillMaxWidth()
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.fillMaxWidth().height(46.dp)
         ) { Text("Проверить повторно") }
-        Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+        Card(
+            colors = CardDefaults.cardColors(containerColor = CardGlass),
+            border = BorderStroke(1.dp, Hairline)
+        ) {
             Text(
                 "Политика точности: для устройств без сертификации ARCore или Depth API всегда доступны точный ручной расчёт, цифровой уровень и Bluetooth-дальномеры.",
-                color = Color.LightGray,
+                color = TextMuted,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(16.dp)
             )
@@ -857,17 +1253,21 @@ private fun ArCoreStatusTab() {
 @Composable
 private fun CalculatorsScreen(
     initialTab: Int,
-    onBack: () -> Unit,
     onSave: (String, String) -> Unit
 ) {
-    var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 3)) }
-    val tabs = listOf("Плитка/краска", "Электрика", "Крыша", "Угол 90°")
+    var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    val tabs = listOf("Плитка/краска", "Электрика", "Крыша", "Угол 90°", "Конвертер")
 
     Column(Modifier.fillMaxSize()) {
-        Header("Инженерные калькуляторы", "Работают офлайн · поддерживают запятую и точку", onBack = onBack)
-        ScrollableTabRow(selectedTabIndex = tab, containerColor = Panel, contentColor = Cyan, edgePadding = 8.dp) {
+        BrandTopBar("Инженерные расчёты", "Офлайн-формулы · поддержка запятой и точки")
+        PrimaryScrollableTabRow(
+            selectedTabIndex = tab,
+            containerColor = SurfaceDark,
+            contentColor = Cyan,
+            edgePadding = 12.dp
+        ) {
             tabs.forEachIndexed { idx, label ->
-                Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(label) })
+                Tab(selected = tab == idx, onClick = { tab = idx }, text = { Text(label, fontSize = 13.sp) })
             }
         }
         Column(
@@ -879,6 +1279,7 @@ private fun CalculatorsScreen(
                 1 -> ElectricalCalc(onSave)
                 2 -> RoofCalc(onSave)
                 3 -> SquareAngleCalc(onSave)
+                4 -> ConverterTab(onSave)
             }
         }
     }
@@ -915,14 +1316,17 @@ private fun SurfaceAndTileCalc(onSave: (String, String) -> Unit) {
     }
     NumberField("Количество слоёв краски", coats) { coats = it }
 
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        KpiCard("ПЛИТКА", tiles?.let { "$it шт" } ?: "—", Cyan, Modifier.weight(1f))
+        KpiCard("КРАСКА", paint?.let { "%.2f л".format(it) } ?: "—", Gold, Modifier.weight(1f))
+    }
     ResultCard("Площадь с запасом", "%.2f м²".format(totalArea))
-    ResultCard("Плитка (с запасом)", tiles?.let { "$it шт" } ?: "—")
-    ResultCard("Краска (ориентир)", paint?.let { "%.2f л".format(it) } ?: "—")
 
     Button(
         onClick = { onSave("Материалы", "Площадь ${"%.2f".format(totalArea)} м² | плитка ${tiles ?: 0} шт | краска ${paint?.let { "%.2f".format(it) } ?: "0"} л") },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Сохранить расчёт") }
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -950,8 +1354,10 @@ private fun ElectricalCalc(onSave: (String, String) -> Unit) {
     }
     NumberField("Длина линии (м)", lengthM) { lengthM = it }
 
-    ResultCard("Расчётный ток", "%.2f А".format(current))
-    ResultCard("Рекоменд. сечение (медь)", "$section мм²")
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        KpiCard("ТОК", "%.2f А".format(current), Cyan, Modifier.weight(1f))
+        KpiCard("МЕДЬ", "$section мм²", Gold, Modifier.weight(1f))
+    }
     ResultCard("Падение напряжения", "%.2f В (%.2f%%)".format(vDrop, vDropPct))
 
     Text(
@@ -961,8 +1367,9 @@ private fun ElectricalCalc(onSave: (String, String) -> Unit) {
     )
     Button(
         onClick = { onSave("Электрика", "${"%.0f".format(p)} Вт / ${"%.0f".format(v)} В | ток ${"%.2f".format(current)} А | медь $section мм² | ΔU ${"%.2f".format(vDropPct)}%") },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Сохранить расчёт") }
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -982,13 +1389,16 @@ private fun RoofCalc(onSave: (String, String) -> Unit) {
     NumberField("Горизонтальный пролёт (м)", run) { run = it }
     NumberField("Свес карниза (м)", overhang) { overhang = it }
 
-    ResultCard("Угол наклона крыши", slopeDeg?.let { "%.1f°".format(it) } ?: "—")
-    ResultCard("Длина стропила (со свесом)", "%.2f м".format(rafter))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        KpiCard("УГОЛ", slopeDeg?.let { "%.1f°".format(it) } ?: "—", Cyan, Modifier.weight(1f))
+        KpiCard("СТРОПИЛО", "%.2f м".format(rafter), Gold, Modifier.weight(1f))
+    }
 
     Button(
         onClick = { onSave("Крыша", "Подъём ${"%.2f".format(r)} м, пролёт ${"%.2f".format(h)} м | угол ${slopeDeg?.let { "%.1f".format(it) } ?: "0"}° | стропило ${"%.2f".format(rafter)} м") },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Сохранить расчёт") }
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -1007,13 +1417,46 @@ private fun SquareAngleCalc(onSave: (String, String) -> Unit) {
     NumberField("Сторона B (м)", widText) { widText = it }
     NumberField("Фактическая диагональ (м)", measuredText) { measuredText = it }
 
-    ResultCard("Эталонная диагональ (90°)", "%.3f м".format(expected))
-    ResultCard("Отклонение", "%.1f мм".format(diffMm))
+    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+        KpiCard("ЭТАЛОН 90°", "%.3f м".format(expected), Cyan, Modifier.weight(1f))
+        KpiCard("ОТКЛОНЕНИЕ", "%.1f мм".format(diffMm), if (diffMm <= 5.0) Emerald else Gold, Modifier.weight(1f))
+    }
 
     Button(
         onClick = { onSave("Угол 90°", "A=${"%.2f".format(l)} м, B=${"%.2f".format(w)} м | эталон ${"%.3f".format(expected)} м | откл. ${"%.1f".format(diffMm)} мм") },
-        modifier = Modifier.fillMaxWidth()
-    ) { Text("Сохранить расчёт") }
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun ConverterTab(onSave: (String, String) -> Unit) {
+    var category by remember { mutableStateOf(ConverterCategory.LENGTH) }
+    var rawValue by remember { mutableStateOf("1,0") }
+    val value = Calculations.parseDecimal(rawValue) ?: 0.0
+    val results = UnitConverter.convert(category, value)
+
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        ConverterCategory.entries.forEach { cat ->
+            FilterChip(
+                selected = category == cat,
+                onClick = { category = cat },
+                label = { Text(cat.title, fontSize = 12.sp) }
+            )
+        }
+    }
+    NumberField(category.hint, rawValue) { rawValue = it }
+    results.forEach { line ->
+        ResultCard(line.label, line.value)
+    }
+    Button(
+        onClick = {
+            val summary = "${category.title}: $rawValue → " + results.joinToString(" | ") { "${it.label}: ${it.value}" }
+            onSave("Конвертер", summary)
+        },
+        shape = RoundedCornerShape(14.dp),
+        modifier = Modifier.fillMaxWidth().height(48.dp)
+    ) { Text("Сохранить результат", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -1028,7 +1471,7 @@ private fun AiScreen(
 
     var endpoint by remember(prefs.geminiEndpoint) { mutableStateOf(prefs.geminiEndpoint) }
     var prompt by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Gemini подключается через твой защищённый HTTPS-сервер (см. backend/cloudflare-worker/worker.js). Ключ в APK не хранится.") }
+    var answer by remember { mutableStateOf("Gemini подключается через твой защищённый HTTPS Worker. Ключ API в APK не хранится.") }
     var busy by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialPrompt) {
@@ -1039,13 +1482,14 @@ private fun AiScreen(
     }
 
     val quickPrompts = listOf(
-        "Какой автомат нужен на 3.5 кВт?",
-        "Уклон канализации 110 мм",
-        "Расшифруй OBD P0171"
+        "Автомат на 3.5 кВт",
+        "Уклон трубы 110 мм",
+        "Ошибка OBD P0171",
+        "Расход краски 65 м²"
     )
 
     Column(Modifier.fillMaxSize()) {
-        Header("Gemini AI", "Облачный помощник · URL сохраняется автоматически")
+        BrandTopBar("Gemini AI", "Технический эксперт · HTTPS-прокси")
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -1058,17 +1502,11 @@ private fun AiScreen(
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = true
             )
-            TextButton(onClick = {
-                onSaveEndpoint(endpoint)
-                Toast.makeText(context, "Адрес сохранён", Toast.LENGTH_SHORT).show()
-            }) { Text("Сохранить адрес", color = Cyan) }
-
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quickPrompts.forEach { qp ->
                     AssistChip(onClick = { prompt = qp }, label = { Text(qp, fontSize = 11.sp) })
                 }
             }
-
             OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it },
@@ -1076,7 +1514,6 @@ private fun AiScreen(
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3
             )
-
             Button(
                 onClick = {
                     if (endpoint.isNotBlank() && prompt.isNotBlank()) {
@@ -1095,17 +1532,20 @@ private fun AiScreen(
                     }
                 },
                 enabled = !busy,
-                modifier = Modifier.fillMaxWidth()
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
             ) {
-                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Navy)
-                else Icon(Icons.Default.Send, null)
+                if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Obsidian)
+                else Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Отправить запрос")
+                Text("Отправить запрос", fontWeight = FontWeight.Bold)
             }
-
-            Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+            Card(
+                colors = CardDefaults.cardColors(containerColor = CardGlass),
+                border = BorderStroke(1.dp, Hairline)
+            ) {
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(answer, color = Color.White, fontSize = 14.sp)
+                    Text(answer, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         TextButton(onClick = { copyToClipboard(context, "USTAKA Gemini", answer) }) {
                             Text("Копировать", color = Cyan)
@@ -1174,22 +1614,28 @@ private fun DevicesScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Header("Bluetooth / ELM327 OBD-II", "Выбор адаптера · живые PID · расшифровка ошибок DTC", onBack = onBack)
+        BrandTopBar("OBD-II / Bluetooth", "ELM327 · живые PID · расшифровка DTC", onBack = onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            Button(onClick = { launcher.launch(permissions) }, modifier = Modifier.fillMaxWidth()) {
-                Icon(Icons.Default.BluetoothSearching, null)
+            Button(
+                onClick = { launcher.launch(permissions) },
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth().height(48.dp)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.BluetoothSearching, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Найти сопряжённые устройства")
+                Text("Найти сопряжённые устройства", fontWeight = FontWeight.Bold)
             }
 
             ResultCard("Статус", status)
 
             scanResult?.devices.orEmpty().forEach { paired: PairedDevice ->
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = if (connectedName == paired.name) PanelElevated else Panel),
+                Surface(
+                    color = if (connectedName == paired.name) CardElevated else CardGlass,
+                    shape = RoundedCornerShape(16.dp),
+                    border = BorderStroke(1.dp, if (paired.isLikelyObd) Gold.copy(alpha = 0.45f) else Hairline),
                     modifier = Modifier.fillMaxWidth().clickable {
                         busy = true
                         status = "Подключение к ${paired.name}…"
@@ -1207,13 +1653,17 @@ private fun DevicesScreen(
                     }
                 ) {
                     Row(Modifier.fillMaxWidth().padding(14.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Icon(if (paired.isLikelyObd) Icons.Default.DirectionsCar else Icons.Default.Bluetooth, null, tint = if (paired.isLikelyObd) Gold else Cyan)
+                        Icon(
+                            if (paired.isLikelyObd) Icons.Default.DirectionsCar else Icons.Default.Bluetooth,
+                            null,
+                            tint = if (paired.isLikelyObd) Gold else Cyan
+                        )
                         Spacer(Modifier.width(12.dp))
                         Column(Modifier.weight(1f)) {
                             Text(paired.name, color = Color.White, fontWeight = FontWeight.SemiBold)
-                            Text(paired.address, color = Color.LightGray, fontSize = 11.sp)
+                            Text(paired.address, color = TextMuted, fontSize = 11.sp)
                         }
-                        if (paired.isLikelyObd) Text("OBD", color = Gold, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        if (paired.isLikelyObd) MiniBadge("OBD", Gold)
                     }
                 }
             }
@@ -1240,7 +1690,7 @@ private fun DevicesScreen(
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
-                    Button(enabled = !busy, onClick = { sendPid("CMD", customCmd) { it } }) {
+                    Button(enabled = !busy, onClick = { sendPid("CMD", customCmd) { it } }, shape = RoundedCornerShape(12.dp)) {
                         Text("OK")
                     }
                 }
@@ -1251,14 +1701,18 @@ private fun DevicesScreen(
                         connectedName = null
                         status = "Адаптер отключён"
                     },
+                    shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Отключить ELM327", color = RedWarn) }
+                ) { Text("Отключить ELM327", color = Coral) }
             }
 
             if (terminalLog.isNotBlank()) {
-                Card(colors = CardDefaults.cardColors(containerColor = Color(0xFF0A0F1E))) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF060A14)),
+                    border = BorderStroke(1.dp, Emerald.copy(alpha = 0.25f))
+                ) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(terminalLog, color = GreenOk, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
+                        Text(terminalLog, color = Emerald, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                             TextButton(onClick = { onSave(terminalLog.take(300)) }) { Text("Сохранить лог", color = Cyan) }
                         }
@@ -1278,24 +1732,31 @@ private fun ProfessionsScreen(
     var expandedId by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        Header("12 профессий", "Нажми на специальность для справочника и быстрого запуска", onBack = onBack)
+        BrandTopBar("12 профессий", "Справочник, безопасность и быстрый запуск", onBack = onBack)
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(ProfessionsCatalog.items, key = { it.id }) { guide: ProfessionGuide ->
                 val expanded = expandedId == guide.id
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = if (expanded) PanelElevated else Panel),
+                Surface(
+                    color = if (expanded) CardElevated else CardGlass,
+                    shape = RoundedCornerShape(18.dp),
+                    border = BorderStroke(1.dp, if (expanded) Cyan.copy(alpha = 0.4f) else Hairline),
                     modifier = Modifier.fillMaxWidth().clickable { expandedId = if (expanded) null else guide.id }
                 ) {
                     Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
-                            Icon(Icons.Default.Handyman, null, tint = Cyan)
+                            Box(
+                                Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)).background(CyanSoft),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.Default.Handyman, null, tint = Cyan, modifier = Modifier.size(18.dp))
+                            }
                             Spacer(Modifier.width(12.dp))
                             Column(Modifier.weight(1f)) {
-                                Text(guide.title, color = Color.White, fontWeight = FontWeight.SemiBold)
-                                Text(guide.summary, color = Color.LightGray, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(guide.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(guide.summary, color = TextMuted, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             }
                             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Gold)
                         }
@@ -1303,10 +1764,10 @@ private fun ProfessionsScreen(
                             Text("Правило: ${guide.keyRule}", color = Color.White, fontSize = 13.sp)
                             Text("Безопасность: ${guide.safetyNote}", color = Gold, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onOpenCalculator(guide.calculatorTab) }, modifier = Modifier.weight(1f)) {
+                                Button(onClick = { onOpenCalculator(guide.calculatorTab) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                                     Text("Калькулятор", fontSize = 12.sp)
                                 }
-                                OutlinedButton(onClick = { onAskGemini(guide.samplePrompt) }, modifier = Modifier.weight(1f)) {
+                                OutlinedButton(onClick = { onAskGemini(guide.samplePrompt) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
                                     Text("Спросить AI", color = Cyan, fontSize = 12.sp)
                                 }
                             }
@@ -1329,30 +1790,57 @@ private fun HistoryScreen(
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
 
     Column(Modifier.fillMaxSize()) {
-        Header("История расчётов", "Сохраняется на устройстве (DataStore)", onBack = onBack)
+        BrandTopBar(
+            title = "История расчётов",
+            subtitle = "Сохраняется локально (DataStore) · ${history.size} записей",
+            onBack = onBack,
+            actions = {
+                if (history.isNotEmpty()) {
+                    IconButton(onClick = {
+                        val report = buildString {
+                            appendLine("USTAKA TOOLBOX — Отчёт по расчётам")
+                            appendLine()
+                            history.forEach { entry ->
+                                appendLine("[${entry.category}] ${fmt.format(Date(entry.timestampMs))}")
+                                appendLine(entry.text)
+                                appendLine()
+                            }
+                        }
+                        shareText(context, report)
+                    }) {
+                        Icon(Icons.Default.Share, "Экспорт отчёта", tint = Cyan)
+                    }
+                }
+            }
+        )
         if (history.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Пока нет сохранённых расчётов", color = Color.LightGray)
+                Text("Пока нет сохранённых расчётов", color = TextMuted)
             }
         } else {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp),
                 horizontalArrangement = Arrangement.End
             ) {
                 TextButton(onClick = onClearAll) {
-                    Text("Очистить всё", color = RedWarn)
+                    Text("Очистить всё", color = Coral, fontSize = 12.sp)
                 }
             }
             LazyColumn(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 items(history, key = { it.id }) { item ->
-                    Card(colors = CardDefaults.cardColors(containerColor = Panel)) {
+                    Surface(
+                        color = CardGlass,
+                        shape = RoundedCornerShape(16.dp),
+                        border = BorderStroke(1.dp, Hairline)
+                    ) {
                         Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.category, color = Gold, fontWeight = FontWeight.Bold, fontSize = 11.sp, modifier = Modifier.weight(1f))
-                                Text(fmt.format(Date(item.timestampMs)), color = Color.LightGray, fontSize = 10.sp)
+                                MiniBadge(item.category.uppercase(), Gold)
+                                Spacer(Modifier.weight(1f))
+                                Text(fmt.format(Date(item.timestampMs)), color = TextMuted, fontSize = 10.sp)
                             }
                             Text(item.text, color = Color.White, fontSize = 13.sp)
                             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
@@ -1363,7 +1851,7 @@ private fun HistoryScreen(
                                     Text("Поделиться", color = Cyan, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { onDelete(item.id) }) {
-                                    Text("Удалить", color = RedWarn, fontSize = 12.sp)
+                                    Text("Удалить", color = Coral, fontSize = 12.sp)
                                 }
                             }
                         }
@@ -1375,12 +1863,28 @@ private fun HistoryScreen(
 }
 
 @Composable
+private fun KpiCard(label: String, value: String, accent: Color, modifier: Modifier = Modifier) {
+    Surface(
+        color = CardGlass,
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        modifier = modifier
+    ) {
+        Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(label, color = TextMuted, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 0.8.sp)
+            Text(value, color = accent, fontSize = 19.sp, fontWeight = FontWeight.ExtraBold)
+        }
+    }
+}
+
+@Composable
 private fun NumberField(label: String, value: String, onValue: (String) -> Unit) {
     OutlinedTextField(
         value = value,
         onValueChange = onValue,
-        label = { Text(label) },
+        label = { Text(label, fontSize = 12.sp) },
         modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
         singleLine = true
     )
@@ -1388,13 +1892,17 @@ private fun NumberField(label: String, value: String, onValue: (String) -> Unit)
 
 @Composable
 private fun ResultCard(label: String, value: String) {
-    Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(14.dp)) {
+    Surface(
+        color = CardGlass,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, Hairline)
+    ) {
         Row(
-            Modifier.fillMaxWidth().padding(14.dp),
+            Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 12.dp),
             horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, color = Color.LightGray, modifier = Modifier.weight(1f), fontSize = 13.sp)
+            Text(label, color = TextMuted, modifier = Modifier.weight(1f), fontSize = 13.sp)
             Text(value, color = Cyan, fontWeight = FontWeight.Bold, fontSize = 14.sp)
         }
     }
