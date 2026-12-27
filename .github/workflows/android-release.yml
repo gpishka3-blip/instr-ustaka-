@@ -65,11 +65,11 @@ jobs:
           mkdir -p release-assets
           if [ "${{ steps.signing.outputs.signed }}" = "true" ]; then
             SRC_APK=$(ls app/build/outputs/apk/release/*.apk | head -n 1)
-            OUT_APK="release-assets/ustaka-toolbox-v4.2.${{ github.run_number }}.apk"
+            OUT_APK="release-assets/ustaka-toolbox-v5.0.${{ github.run_number }}.apk"
             IS_SIGNED="true"
           else
             SRC_APK=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-            OUT_APK="release-assets/ustaka-toolbox-v4.2.${{ github.run_number }}-debug.apk"
+            OUT_APK="release-assets/ustaka-toolbox-v5.0.${{ github.run_number }}-debug.apk"
             IS_SIGNED="false"
           fi
           cp "$SRC_APK" "$OUT_APK"
@@ -86,7 +86,7 @@ jobs:
             "sizeBytes": $SIZE_BYTES,
             "signed": $IS_SIGNED,
             "repository": "${{ github.repository }}",
-            "downloadUrl": "https://github.com/${{ github.repository }}/releases/download/v4.2.${{ github.run_number }}/$APK_NAME"
+            "downloadUrl": "https://github.com/${{ github.repository }}/releases/download/v5.0.${{ github.run_number }}/$APK_NAME"
           }
           EOF
 
@@ -101,7 +101,7 @@ jobs:
         if: github.event_name != 'pull_request'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v4.2.${{ github.run_number }}
+          tag_name: v5.0.${{ github.run_number }}
           name: Instro PRO 4.1.${{ github.run_number }}
           prerelease: ${{ steps.signing.outputs.signed != 'true' }}
           generate_release_notes: true

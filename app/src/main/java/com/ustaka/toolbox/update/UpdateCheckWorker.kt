@@ -55,7 +55,7 @@ class UpdateCheckWorker(
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "Обновления USTAKA TOOLBOX",
+            "Обновления Instro PRO",
             NotificationManager.IMPORTANCE_DEFAULT
         ).apply {
             description = "Уведомления о новых сборках из GitHub Releases"
@@ -75,7 +75,7 @@ class UpdateCheckWorker(
         val notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
             .setContentTitle("Доступно обновление ${update.version}")
-            .setContentText("Открой USTAKA TOOLBOX, чтобы скачать и установить новую сборку.")
+            .setContentText("Открой Instro PRO, чтобы скачать и установить новую сборку.")
             .setContentIntent(pending)
             .setAutoCancel(true)
             .build()

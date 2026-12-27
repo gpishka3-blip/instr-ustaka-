@@ -1703,7 +1703,7 @@ private fun CalculatorsScreen(
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
-                7 -> EstimateTab(onSave, strings)
+                7 -> EstimateTab(onSave, strings, lang)
                 8 -> SquareAngleCalc(lang, onSave)
                 9 -> ConverterTab(lang, onSave)
             }

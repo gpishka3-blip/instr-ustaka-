@@ -65,7 +65,7 @@ object UpdateManager {
     ): AppUpdate? = withContext(Dispatchers.IO) {
         val repository = resolveRepository(repositoryOverride)
         require(isRepositoryConfigured(repository)) {
-            "Укажи GitHub-репозиторий (например, username/USTAKA-TOOLBOX) в настройках обновления."
+            "Укажи GitHub-репозиторий (например, gpishka3-blip/instr-ustaka-) в настройках обновления."
         }
         val cleanToken = githubToken?.trim().orEmpty()
 
@@ -73,7 +73,7 @@ object UpdateManager {
             .url("https://api.github.com/repos/$repository/releases/latest")
             .header("Accept", "application/vnd.github+json")
             .header("X-GitHub-Api-Version", "2022-11-28")
-            .header("User-Agent", "USTAKA-TOOLBOX/${BuildConfig.VERSION_NAME} (Android)")
+            .header("User-Agent", "Instro-PRO/${BuildConfig.VERSION_NAME} (Android)")
             .withGitHubAuth(cleanToken)
             .build()
 
@@ -142,7 +142,7 @@ object UpdateManager {
         val req = Request.Builder()
             .url(url)
             .header("Accept", if (token.isNotBlank() && url.contains("/releases/assets/")) "application/octet-stream" else "application/json")
-            .header("User-Agent", "USTAKA-TOOLBOX/${BuildConfig.VERSION_NAME} (Android)")
+            .header("User-Agent", "Instro-PRO/${BuildConfig.VERSION_NAME} (Android)")
             .withGitHubAuth(token)
             .build()
         httpClient.newCall(req).execute().use { resp ->
@@ -174,7 +174,7 @@ object UpdateManager {
                 .url(targetUrl)
                 .header("Accept", if (useApiUrl) "application/octet-stream" else "*/*")
                 .header("X-GitHub-Api-Version", "2022-11-28")
-                .header("User-Agent", "USTAKA-TOOLBOX/${BuildConfig.VERSION_NAME} (Android)")
+                .header("User-Agent", "Instro-PRO/${BuildConfig.VERSION_NAME} (Android)")
                 .withGitHubAuth(if (useApiUrl) cleanToken else null)
                 .build()
 
