@@ -100,6 +100,8 @@ import com.ustaka.toolbox.ui.AppLang
 import com.ustaka.toolbox.ui.AppStrings
 import com.ustaka.toolbox.ui.EstimateTab
 import com.ustaka.toolbox.ui.UiStrings
+import androidx.compose.ui.graphics.PathEffect
+import com.ustaka.toolbox.ui.ArRulerOrFallbackTab
 import com.ustaka.toolbox.ui.SmartRulerAndArTab
 import com.ustaka.toolbox.ui.UzAutoHubSection
 import com.ustaka.toolbox.domain.WasherBrand
@@ -1311,7 +1313,7 @@ private fun MeasureScreen(
         when (mode) {
             0 -> RoomMeasureTab(onSave)
             1 -> DigitalLevelTab(prefs, onSaveCalibration, onSave)
-            2 -> SmartRulerAndArTab(onSave)
+            2 -> ArRulerOrFallbackTab(onSave)
         }
     }
 }
@@ -1386,11 +1388,23 @@ private fun DigitalLevelTab(
     onSave: (String) -> Unit
 ) {
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val haptic = LocalHapticFeedback.current
     val sensor = remember { DigitalLevelSensor(context) }
     var reading by remember { mutableStateOf(LevelReading()) }
     var frozen by remember { mutableStateOf(false) }
     var wasLevel by remember { mutableStateOf(false) }
+    var cameraBg by remember { mutableStateOf(true) }
+    var levelMode by remember { mutableStateOf("Оба") } // "Горизонт", "Вертикаль", "Оба"
+    var camGranted by remember {
+        mutableStateOf(
+            ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        )
+    }
+    val camPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        camGranted = it
+        if (it) cameraBg = true
+    }
 
     DisposableEffect(Unit) {
         sensor.start { r -> if (!frozen) reading = r }
@@ -1418,26 +1432,125 @@ private fun DigitalLevelTab(
             return@Column
         }
 
+        Row(
+            Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            FilterChip(
+                selected = cameraBg && camGranted,
+                onClick = {
+                    if (!camGranted) camPermLauncher.launch(Manifest.permission.CAMERA)
+                    else cameraBg = !cameraBg
+                },
+                label = { Text(if (cameraBg && camGranted) "Камера ВКЛ" else "Камера ВЫКЛ", fontSize = 11.sp) }
+            )
+            listOf("Оба", "Горизонт", "Вертикаль").forEach { m ->
+                FilterChip(
+                    selected = levelMode == m,
+                    onClick = { levelMode = m },
+                    label = { Text(m, fontSize = 11.sp) }
+                )
+            }
+        }
+
+        val showH = levelMode == "Оба" || levelMode == "Горизонт"
+        val showV = levelMode == "Оба" || levelMode == "Вертикаль"
+        val horizOk = abs(roll) < 0.5
+        val vertOk = abs(pitch) < 0.5
+        val activeOk = when (levelMode) {
+            "Горизонт" -> horizOk
+            "Вертикаль" -> vertOk
+            else -> isLevel
+        }
+
         Box(
             modifier = Modifier
-                .size(220.dp)
-                .background(
-                    Brush.radialGradient(listOf(CardElevated, Obsidian)),
-                    CircleShape
-                )
-                .border(3.dp, if (isLevel) Emerald else Cyan, CircleShape),
+                .fillMaxWidth()
+                .height(290.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Brush.radialGradient(listOf(CardElevated, Obsidian)))
+                .border(2.5.dp, if (activeOk) Emerald else Cyan.copy(alpha = 0.7f), RoundedCornerShape(22.dp)),
             contentAlignment = Alignment.Center
         ) {
+            if (cameraBg && camGranted) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        val previewView = PreviewView(ctx)
+                        val future = ProcessCameraProvider.getInstance(ctx)
+                        future.addListener({
+                            try {
+                                val provider = future.get()
+                                val preview = Preview.Builder().build().also {
+                                    it.surfaceProvider = previewView.surfaceProvider
+                                }
+                                provider.unbindAll()
+                                provider.bindToLifecycle(
+                                    lifecycleOwner,
+                                    CameraSelector.DEFAULT_BACK_CAMERA,
+                                    preview
+                                )
+                            } catch (_: Exception) {
+                            }
+                        }, ContextCompat.getMainExecutor(ctx))
+                        previewView
+                    }
+                )
+            }
             Canvas(Modifier.fillMaxSize()) {
-                val r = size.minDimension / 2f
+                val dash = PathEffect.dashPathEffect(floatArrayOf(20f, 12f), 0f)
+                val cx = size.width / 2f
+                val cy = size.height / 2f
+                val r = size.minDimension * 0.36f
                 val maxTilt = 15.0
-                val dx = ((roll.coerceIn(-maxTilt, maxTilt) / maxTilt) * (r * 0.68)).toFloat()
-                val dy = ((pitch.coerceIn(-maxTilt, maxTilt) / maxTilt) * (r * 0.68)).toFloat()
-                drawLine(Color.White.copy(alpha = 0.08f), Offset(0f, center.y), Offset(size.width, center.y), 1.5f)
-                drawLine(Color.White.copy(alpha = 0.08f), Offset(center.x, 0f), Offset(center.x, size.height), 1.5f)
-                drawCircle(Color.White.copy(alpha = 0.14f), radius = r * 0.55f, style = Stroke(1.5f))
-                drawCircle(Color.White.copy(alpha = 0.25f), radius = 26f, style = Stroke(2f))
-                drawCircle(if (isLevel) Emerald else Gold, radius = 20f, center = Offset(center.x + dx, center.y + dy))
+                val dx = ((roll.coerceIn(-maxTilt, maxTilt) / maxTilt) * (r * 0.85)).toFloat()
+                val dy = ((pitch.coerceIn(-maxTilt, maxTilt) / maxTilt) * (r * 0.85)).toFloat()
+
+                // Center dashed control line: HORIZONTAL (turns bright green at 0.0°!)
+                if (showH) {
+                    val hColor = if (horizOk) Emerald else Color.White.copy(alpha = 0.75f)
+                    drawLine(
+                        color = hColor,
+                        start = Offset(0f, cy),
+                        end = Offset(size.width, cy),
+                        strokeWidth = if (horizOk) 5f else 3f,
+                        pathEffect = dash
+                    )
+                }
+                // Center dashed control line: VERTICAL (turns bright green at 0.0°!)
+                if (showV) {
+                    val vColor = if (vertOk) Emerald else Color.White.copy(alpha = 0.75f)
+                    drawLine(
+                        color = vColor,
+                        start = Offset(cx, 0f),
+                        end = Offset(cx, size.height),
+                        strokeWidth = if (vertOk) 5f else 3f,
+                        pathEffect = dash
+                    )
+                }
+
+                // Target ring + glowing bubble (капля)
+                drawCircle(Color.White.copy(alpha = 0.28f), radius = r, center = Offset(cx, cy), style = Stroke(2f))
+                drawCircle(if (activeOk) Emerald else Color.White.copy(alpha = 0.55f), radius = 28f, center = Offset(cx, cy), style = Stroke(3f))
+                drawCircle(
+                    color = if (activeOk) Emerald else Gold,
+                    radius = 20f,
+                    center = Offset(cx + if (showH) dx else 0f, cy + if (showV) dy else 0f)
+                )
+            }
+            // Crisp live angle HUD badge top-center
+            Surface(
+                color = Color(0xCC0C121C),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 10.dp)
+            ) {
+                Text(
+                    text = if (activeOk) "0.0° · РОВНО!" else "X: %.1f°   Y: %.1f°".format(roll, pitch),
+                    color = if (activeOk) Emerald else Gold,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                )
             }
         }
 
