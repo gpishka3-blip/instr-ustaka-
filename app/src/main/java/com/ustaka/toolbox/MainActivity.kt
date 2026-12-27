@@ -1080,37 +1080,41 @@ private fun CameraScreen(
                     }
                 }
 
-                // Bottom frosted control bar
-                Row(
+                // Clean 2-row frosted control bar (no clipped buttons)
+                Column(
                     Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .background(Obsidian.copy(alpha = 0.82f))
-                        .padding(10.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                        .background(Obsidian.copy(alpha = 0.86f))
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    FilterChip(
-                        selected = detectEnabled,
-                        onClick = { detectEnabled = !detectEnabled },
-                        label = { Text(if (detectEnabled) "ML ВКЛ" else "ПАУЗА", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = torchOn,
-                        onClick = { torchOn = !torchOn },
-                        label = { Text("Фонарь", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = zoom2x,
-                        onClick = { zoom2x = !zoom2x },
-                        label = { Text(if (zoom2x) "2×" else "1×", fontSize = 11.sp) }
-                    )
-                    FilterChip(
-                        selected = gridOn,
-                        onClick = { gridOn = !gridOn },
-                        label = { Text("Сетка", fontSize = 11.sp) }
-                    )
-                    Spacer(Modifier.weight(1f))
+                    Row(
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilterChip(
+                            selected = detectEnabled,
+                            onClick = { detectEnabled = !detectEnabled },
+                            label = { Text(if (detectEnabled) "Рамка ВКЛ" else "Рамка ВЫКЛ", fontSize = 11.sp, maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = torchOn,
+                            onClick = { torchOn = !torchOn },
+                            label = { Text("Фонарь", fontSize = 11.sp, maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = zoom2x,
+                            onClick = { zoom2x = !zoom2x },
+                            label = { Text(if (zoom2x) "2×" else "1×", fontSize = 11.sp, maxLines = 1) }
+                        )
+                        FilterChip(
+                            selected = gridOn,
+                            onClick = { gridOn = !gridOn },
+                            label = { Text("Сетка", fontSize = 11.sp, maxLines = 1) }
+                        )
+                    }
                     Button(
                         enabled = !visionBusy,
                         onClick = {
@@ -1132,7 +1136,7 @@ private fun CameraScreen(
                                         val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
                                         GeminiGateway.askWithImage(
                                             endpoint = geminiEndpoint,
-                                            prompt = "Что точно на этом фото (бренд, модель, деталь, узел авто или код ошибки на экране)? Ответь кратко по-русски и подскажи, что проверить первым делом.",
+                                            prompt = "Что точно на этом фото (название предмета, бренд, модель, деталь, узел авто или код ошибки на экране)? Ответь кратко и конкретно по-русски.",
                                             imageBase64 = b64
                                         )
                                     } catch (e: Exception) {
@@ -1143,11 +1147,18 @@ private fun CameraScreen(
                                 }
                             }
                         },
-                        shape = RoundedCornerShape(10.dp),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
-                        modifier = Modifier.height(34.dp)
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(44.dp)
                     ) {
-                        Text(if (visionBusy) "…" else "Что это?", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
+                        if (visionBusy) {
+                            CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Obsidian)
+                            Spacer(Modifier.width(8.dp))
+                            Text("Анализирую кадр…", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                        } else {
+                            Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(17.dp))
+                            Spacer(Modifier.width(8.dp))
+                            Text("Распознать через AI (Что это?)", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                        }
                     }
                 }
             }

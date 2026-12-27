@@ -12,7 +12,6 @@ import com.google.mlkit.vision.objects.defaults.ObjectDetectorOptions
 class OnDeviceObjectDetector {
     private val options = ObjectDetectorOptions.Builder()
         .setDetectorMode(ObjectDetectorOptions.STREAM_MODE)
-        .enableMultipleObjects()
         .enableClassification()
         .build()
 
@@ -28,17 +27,22 @@ class OnDeviceObjectDetector {
     ) {
         detector.process(image)
             .addOnSuccessListener { objects ->
-                val items = objects.map { obj ->
-                    val label = obj.labels.maxByOrNull { it.confidence }
-                    DetectedItem(
-                        label = translateLabel(label?.text),
-                        confidence = label?.confidence ?: 0f,
-                        left = obj.boundingBox.left,
-                        top = obj.boundingBox.top,
-                        right = obj.boundingBox.right,
-                        bottom = obj.boundingBox.bottom
-                    )
-                }
+                val items = objects
+                    .mapNotNull { obj ->
+                        val label = obj.labels.maxByOrNull { it.confidence }
+                        val conf = label?.confidence ?: 0f
+                        if (conf < 0.45f) return@mapNotNull null
+                        DetectedItem(
+                            label = translateLabel(label?.text),
+                            confidence = conf,
+                            left = obj.boundingBox.left,
+                            top = obj.boundingBox.top,
+                            right = obj.boundingBox.right,
+                            bottom = obj.boundingBox.bottom
+                        )
+                    }
+                    .sortedByDescending { it.confidence }
+                    .take(1)
                 onResult(DetectionFrame(items, imageWidth, imageHeight))
             }
             .addOnFailureListener { onError(it) }
