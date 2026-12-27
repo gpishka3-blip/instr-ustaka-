@@ -96,6 +96,13 @@ import com.ustaka.toolbox.domain.WasherCatalog
 import com.ustaka.toolbox.domain.AirConditionerCatalog
 import com.ustaka.toolbox.domain.FridgeCatalog
 import com.ustaka.toolbox.domain.WaterHeaterCatalog
+import com.ustaka.toolbox.domain.uz.AirConditionerCatalogUz
+import com.ustaka.toolbox.domain.uz.BoilerCatalogUz
+import com.ustaka.toolbox.domain.uz.FridgeCatalogUz
+import com.ustaka.toolbox.domain.uz.GmDtcCatalogUz
+import com.ustaka.toolbox.domain.uz.ProfessionsCatalogUz
+import com.ustaka.toolbox.domain.uz.WasherCatalogUz
+import com.ustaka.toolbox.domain.uz.WaterHeaterCatalogUz
 import com.ustaka.toolbox.ui.AppLang
 import com.ustaka.toolbox.ui.AppStrings
 import com.ustaka.toolbox.ui.EstimateTab
@@ -324,6 +331,7 @@ private fun UstakaApp() {
                         Page.CALCULATORS -> CalculatorsScreen(
                             initialTab = calculatorInitialTab,
                             strings = s,
+                            lang = appLang,
                             onSave = { cat, text -> saveHistory(cat, text) },
                             onAskGemini = { prompt ->
                                 aiDraftPrompt = prompt
@@ -339,6 +347,7 @@ private fun UstakaApp() {
                             onSaveEndpoint = { url -> scope.launch { AppPreferencesStore.setGeminiEndpoint(context, url) } }
                         )
                         Page.DEVICES -> DevicesScreen(
+                            lang = appLang,
                             onBack = { navigateTo(Page.HOME) },
                             onSave = { saveHistory("OBD-II", it) },
                             onAskGemini = { prompt ->
@@ -347,6 +356,7 @@ private fun UstakaApp() {
                             }
                         )
                         Page.PROFESSIONS -> ProfessionsScreen(
+                            lang = appLang,
                             onBack = { navigateTo(Page.HOME) },
                             onOpenCalculator = { tab ->
                                 calculatorInitialTab = tab
@@ -1620,9 +1630,11 @@ private fun ArCoreStatusTab() {
 private fun CalculatorsScreen(
     initialTab: Int,
     strings: UiStrings,
+    lang: AppLang,
     onSave: (String, String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
+    val isUz = lang == AppLang.UZ
     var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 9)) }
     val tabs = strings.calcTabs
 
@@ -1645,44 +1657,48 @@ private fun CalculatorsScreen(
             when (tab) {
                 0 -> SurfaceAndTileCalc(onSave)
                 1 -> ElectricalCalc(onSave)
-                2 -> WasherRepairTab(onSave, onAskGemini)
+                2 -> WasherRepairTab(lang, onSave, onAskGemini)
                 3 -> ApplianceRepairTab(
-                    categoryLabel = "Котлы",
-                    subtitle = "Двухконтурные газовые: атмосферные, турбо, конденсационные",
-                    safetyNote = BoilerCatalog.safetyNote,
-                    quickChecks = BoilerCatalog.quickChecks,
-                    brands = BoilerCatalog.brands,
-                    searchHint = "Код (E01, E10, 02, 501, F.28) или симптом (нет розжига, давление)…",
+                    lang = lang,
+                    categoryLabel = if (isUz) "Qozonlar" else "Котлы",
+                    subtitle = if (isUz) "Ikki konturli gaz qozonlari: atmosferali, turbo, kondensatsion" else "Двухконтурные газовые: атмосферные, турбо, конденсационные",
+                    safetyNote = if (isUz) BoilerCatalogUz.safetyNote else BoilerCatalog.safetyNote,
+                    quickChecks = if (isUz) BoilerCatalogUz.quickChecks else BoilerCatalog.quickChecks,
+                    brands = if (isUz) BoilerCatalogUz.brands else BoilerCatalog.brands,
+                    searchHint = if (isUz) "Kod (E01, E10, 02, 501, F.28) yoki belgi (alanga yöq, bosim)…" else "Код (E01, E10, 02, 501, F.28) или симптом (нет розжига, давление)…",
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
                 4 -> ApplianceRepairTab(
-                    categoryLabel = "Бойлеры",
-                    subtitle = "Электрические накопительные и проточные водонагреватели",
-                    safetyNote = WaterHeaterCatalog.safetyNote,
-                    quickChecks = WaterHeaterCatalog.universalDiagnostics,
-                    brands = WaterHeaterCatalog.brands,
-                    searchHint = "Код (E1, E2, E3, УЗО) или симптом (бьёт током, капает, накипь)…",
+                    lang = lang,
+                    categoryLabel = if (isUz) "Boylerlar" else "Бойлеры",
+                    subtitle = if (isUz) "Elektr yiğuvçi va oqimli suv isitgiçlar" else "Электрические накопительные и проточные водонагреватели",
+                    safetyNote = if (isUz) WaterHeaterCatalogUz.safetyNote else WaterHeaterCatalog.safetyNote,
+                    quickChecks = if (isUz) WaterHeaterCatalogUz.universalDiagnostics else WaterHeaterCatalog.universalDiagnostics,
+                    brands = if (isUz) WaterHeaterCatalogUz.brands else WaterHeaterCatalog.brands,
+                    searchHint = if (isUz) "Kod (E1, E2, E3, UZO) yoki belgi (tok uradi, tomçilaydi, quyqa)…" else "Код (E1, E2, E3, УЗО) или симптом (бьёт током, капает, накипь)…",
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
                 5 -> ApplianceRepairTab(
-                    categoryLabel = "Холодильники",
-                    subtitle = "No Frost, инверторные и капельные (Samsung, LG, Artel, Bosch, Atlant и др.)",
-                    safetyNote = FridgeCatalog.safetyNote,
-                    quickChecks = FridgeCatalog.quickChecks,
-                    brands = FridgeCatalog.brands,
-                    searchHint = "Код (1E, 21E, Er FF, F1, E4) или симптом (не морозит, лёд, вода)…",
+                    lang = lang,
+                    categoryLabel = if (isUz) "Muzlatgiçlar" else "Холодильники",
+                    subtitle = if (isUz) "No Frost, inverter va tomçili (Samsung, LG, Artel, Bosch, Atlant va b.)" else "No Frost, инверторные и капельные (Samsung, LG, Artel, Bosch, Atlant и др.)",
+                    safetyNote = if (isUz) FridgeCatalogUz.safetyNote else FridgeCatalog.safetyNote,
+                    quickChecks = if (isUz) FridgeCatalogUz.quickChecks else FridgeCatalog.quickChecks,
+                    brands = if (isUz) FridgeCatalogUz.brands else FridgeCatalog.brands,
+                    searchHint = if (isUz) "Kod (1E, 21E, Er FF, F1, E4) yoki belgi (sovutmaydi, muz, suv)…" else "Код (1E, 21E, Er FF, F1, E4) или симптом (не морозит, лёд, вода)…",
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
                 6 -> ApplianceRepairTab(
-                    categoryLabel = "Сплит-системы",
-                    subtitle = "Кондиционеры On/Off и Inverter (Artel, Gree, Midea, AUX, Samsung, LG, Daikin)",
-                    safetyNote = AirConditionerCatalog.safetyNote,
-                    quickChecks = AirConditionerCatalog.quickChecks,
-                    brands = AirConditionerCatalog.brands,
-                    searchHint = "Код (E1, E5, E6, CH05, H6, U4) или симптом (не холодит, капает, обмёрз)…",
+                    lang = lang,
+                    categoryLabel = if (isUz) "Konditsionerlar" else "Сплит-системы",
+                    subtitle = if (isUz) "Split-tizimlar On/Off va Inverter (Artel, Gree, Midea, AUX, Samsung, LG, Daikin)" else "Кондиционеры On/Off и Inverter (Artel, Gree, Midea, AUX, Samsung, LG, Daikin)",
+                    safetyNote = if (isUz) AirConditionerCatalogUz.safetyNote else AirConditionerCatalog.safetyNote,
+                    quickChecks = if (isUz) AirConditionerCatalogUz.quickChecks else AirConditionerCatalog.quickChecks,
+                    brands = if (isUz) AirConditionerCatalogUz.brands else AirConditionerCatalog.brands,
+                    searchHint = if (isUz) "Kod (E1, E5, E6, CH05, H6, U4) yoki belgi (sovutmaydi, tomçilaydi, muzlagan)…" else "Код (E1, E5, E6, CH05, H6, U4) или симптом (не холодит, капает, обмёрз)…",
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
@@ -1804,9 +1820,14 @@ private fun ElectricalCalc(onSave: (String, String) -> Unit) {
 
 @Composable
 private fun WasherRepairTab(
+    lang: AppLang,
     onSave: (String, String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
+    val isUz = lang == AppLang.UZ
+    val brands = if (isUz) WasherCatalogUz.brands else WasherCatalog.brands
+    val photoTips = if (isUz) WasherCatalogUz.universalPhotoTips else WasherCatalog.universalPhotoTips
+
     var mode by remember { mutableIntStateOf(0) } // 0 = Ошибки, 1 = Узнать по фото
     var selectedBrandId by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
@@ -1815,24 +1836,28 @@ private fun WasherRepairTab(
         FilterChip(
             selected = mode == 0,
             onClick = { mode = 0 },
-            label = { Text("Ошибки и ремонт", fontSize = 12.sp) }
+            label = { Text(if (isUz) "Xatolar va ta’mir" else "Ошибки и ремонт", fontSize = 12.sp) }
         )
         FilterChip(
             selected = mode == 1,
             onClick = { mode = 1 },
-            label = { Text("Узнать марку по фото", fontSize = 12.sp) }
+            label = { Text(if (isUz) "Foto böyiça aniqlaş" else "Узнать марку по фото", fontSize = 12.sp) }
         )
     }
 
     Text(
-        "Только фронтальная загрузка (без вертикальных). ${WasherCatalog.brands.size} групп брендов — 100% офлайн.",
+        if (isUz) "Faqat frontal yuklama (vertikallarsiz). ${brands.size} ta brend guruhi — 100% oflayn."
+        else "Только фронтальная загрузка (без вертикальных). ${brands.size} групп брендов — 100% офлайн.",
         color = Gold,
         fontSize = 11.sp
     )
 
     if (mode == 1) {
-        Text("КАК ОПРЕДЕЛИТЬ МАРКУ ПО ФОТО", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        WasherCatalog.universalPhotoTips.forEach { (title, tip) ->
+        Text(
+            if (isUz) "FOTO BÖYIÇA MARKANI QANDAY ANIQLAŞ" else "КАК ОПРЕДЕЛИТЬ МАРКУ ПО ФОТО",
+            color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+        )
+        photoTips.forEach { (title, tip) ->
             Surface(
                 color = CardGlass,
                 shape = RoundedCornerShape(14.dp),
@@ -1846,8 +1871,11 @@ private fun WasherRepairTab(
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text("ОТЛИЧИТЕЛЬНЫЕ ПРИЗНАКИ ПО БРЕНДАМ", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
-        WasherCatalog.brands.forEach { brand ->
+        Text(
+            if (isUz) "BRENDLAR BÖYIÇA FARQLOVÇI BELGILAR" else "ОТЛИЧИТЕЛЬНЫЕ ПРИЗНАКИ ПО БРЕНДАМ",
+            color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp
+        )
+        brands.forEach { brand ->
             Surface(
                 color = CardGlass,
                 shape = RoundedCornerShape(14.dp),
@@ -1860,10 +1888,10 @@ private fun WasherRepairTab(
                 Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(brand.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp, modifier = Modifier.weight(1f))
-                        Text("Ошибки →", color = Cyan, fontSize = 11.sp)
+                        Text(if (isUz) "Xatolar →" else "Ошибки →", color = Cyan, fontSize = 11.sp)
                     }
-                    Text("Фото-признаки: ${brand.photoSign}", color = TextMuted, fontSize = 12.sp)
-                    Text("Слабые места: ${brand.commonWeakness}", color = Gold, fontSize = 11.sp)
+                    Text(if (isUz) "Foto belgilari: ${brand.photoSign}" else "Фото-признаки: ${brand.photoSign}", color = TextMuted, fontSize = 12.sp)
+                    Text(if (isUz) "Zaif joylari: ${brand.commonWeakness}" else "Слабые места: ${brand.commonWeakness}", color = Gold, fontSize = 11.sp)
                 }
             }
         }
@@ -1871,7 +1899,13 @@ private fun WasherRepairTab(
         OutlinedTextField(
             value = search,
             onValueChange = { search = it },
-            placeholder = { Text("Код (OE, E18, 4E, F05) или симптом (не сливает)…", fontSize = 12.sp) },
+            placeholder = {
+                Text(
+                    if (isUz) "Kod (OE, E18, 4E, F05) yoki belgi (suv tökmayapti)…"
+                    else "Код (OE, E18, 4E, F05) или симптом (не сливает)…",
+                    fontSize = 12.sp
+                )
+            },
             singleLine = true,
             shape = RoundedCornerShape(14.dp),
             modifier = Modifier.fillMaxWidth()
@@ -1880,9 +1914,9 @@ private fun WasherRepairTab(
             FilterChip(
                 selected = selectedBrandId == "all",
                 onClick = { selectedBrandId = "all" },
-                label = { Text("Все", fontSize = 11.sp) }
+                label = { Text(if (isUz) "Hammasi" else "Все", fontSize = 11.sp) }
             )
-            WasherCatalog.brands.forEach { brand ->
+            brands.forEach { brand ->
                 FilterChip(
                     selected = selectedBrandId == brand.id,
                     onClick = { selectedBrandId = brand.id },
@@ -1891,7 +1925,7 @@ private fun WasherRepairTab(
             }
         }
 
-        val matches = WasherCatalog.brands
+        val matches = brands
             .filter { selectedBrandId == "all" || it.id == selectedBrandId }
             .flatMap { brand ->
                 brand.errors.mapNotNull { err ->
@@ -1900,7 +1934,7 @@ private fun WasherRepairTab(
                 }
             }
 
-        Text("Найдено ошибок: ${matches.size}", color = TextMuted, fontSize = 11.sp)
+        Text(if (isUz) "Topilgan xatolar: ${matches.size}" else "Найдено ошибок: ${matches.size}", color = TextMuted, fontSize = 11.sp)
 
         matches.forEach { (brand: WasherBrand, err: WasherError) ->
             Surface(
@@ -1915,17 +1949,22 @@ private fun WasherRepairTab(
                         Text(brand.name, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     }
                     Text(err.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Симптомы: ${err.symptoms}", color = TextMuted, fontSize = 12.sp)
-                    Text("Причина: ${err.cause}", color = Color.White, fontSize = 12.sp)
-                    Text("Проверить первым: ${err.checkFirst}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text("Как починить: ${err.howToFix}", color = Emerald, fontSize = 12.sp)
+                    Text(if (isUz) "Belgilar: ${err.symptoms}" else "Симптомы: ${err.symptoms}", color = TextMuted, fontSize = 12.sp)
+                    Text(if (isUz) "Sabab: ${err.cause}" else "Причина: ${err.cause}", color = Color.White, fontSize = 12.sp)
+                    Text(if (isUz) "Birinçi tekşiring: ${err.checkFirst}" else "Проверить первым: ${err.checkFirst}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(if (isUz) "Qanday tuzatiş: ${err.howToFix}" else "Как починить: ${err.howToFix}", color = Emerald, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         TextButton(onClick = {
-                            onSave("Стиралки", "${brand.name} ${err.code} — ${err.title} | ${err.howToFix}")
-                        }) { Text("Сохранить", color = Cyan, fontSize = 11.sp) }
+                            onSave(if (isUz) "Kir yuvish maş." else "Стиралки", "${brand.name} ${err.code} — ${err.title} | ${err.howToFix}")
+                        }) { Text(if (isUz) "Saqlaş" else "Сохранить", color = Cyan, fontSize = 11.sp) }
                         TextButton(onClick = {
-                            onAskGemini("Фронтальная стиральная машина ${brand.name}, ошибка ${err.code} (${err.title}). Подскажи пошаговую диагностику и что проверить мультиметром.")
-                        }) { Text("Спросить AI", color = Gold, fontSize = 11.sp) }
+                            val prompt = if (isUz) {
+                                "Frontal kir yuvish maşinasi ${brand.name}, ${err.code} xatosi (${err.title}). Qadam-baqadam diagnostika va multimetr bilan nimani tekşirişni ayt."
+                            } else {
+                                "Фронтальная стиральная машина ${brand.name}, ошибка ${err.code} (${err.title}). Подскажи пошаговую диагностику и что проверить мультиметром."
+                            }
+                            onAskGemini(prompt)
+                        }) { Text(if (isUz) "AI dan söraş" else "Спросить AI", color = Gold, fontSize = 11.sp) }
                     }
                 }
             }
@@ -1935,6 +1974,7 @@ private fun WasherRepairTab(
 
 @Composable
 private fun ApplianceRepairTab(
+    lang: AppLang,
     categoryLabel: String,
     subtitle: String,
     safetyNote: String,
@@ -1944,6 +1984,7 @@ private fun ApplianceRepairTab(
     onSave: (String, String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
+    val isUz = lang == AppLang.UZ
     var mode by remember { mutableIntStateOf(0) } // 0 = Ошибки, 1 = Экспресс-диагностика
     var selectedBrandId by remember { mutableStateOf("all") }
     var search by remember { mutableStateOf("") }
@@ -1952,12 +1993,12 @@ private fun ApplianceRepairTab(
         FilterChip(
             selected = mode == 0,
             onClick = { mode = 0 },
-            label = { Text("Ошибки (${brands.size} брендов)", fontSize = 12.sp) }
+            label = { Text(if (isUz) "Xatolar (${brands.size} brend)" else "Ошибки (${brands.size} брендов)", fontSize = 12.sp) }
         )
         FilterChip(
             selected = mode == 1,
             onClick = { mode = 1 },
-            label = { Text("Шпаргалка", fontSize = 12.sp) }
+            label = { Text(if (isUz) "Tez ma’lumot" else "Шпаргалка", fontSize = 12.sp) }
         )
     }
     Text(subtitle, color = TextMuted, fontSize = 11.sp)
@@ -1999,7 +2040,7 @@ private fun ApplianceRepairTab(
                         Text(brand.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                         Text(brand.typesNote, color = TextMuted, fontSize = 11.sp)
                     }
-                    Text("Коды →", color = Cyan, fontSize = 11.sp)
+                    Text(if (isUz) "Kodlar →" else "Коды →", color = Cyan, fontSize = 11.sp)
                 }
             }
         }
@@ -2016,7 +2057,7 @@ private fun ApplianceRepairTab(
             FilterChip(
                 selected = selectedBrandId == "all",
                 onClick = { selectedBrandId = "all" },
-                label = { Text("Все", fontSize = 11.sp) }
+                label = { Text(if (isUz) "Hammasi" else "Все", fontSize = 11.sp) }
             )
             brands.forEach { brand ->
                 FilterChip(
@@ -2036,7 +2077,7 @@ private fun ApplianceRepairTab(
                 }
             }
 
-        Text("Найдено записей: ${matches.size}", color = TextMuted, fontSize = 11.sp)
+        Text(if (isUz) "Topilgan yozuvlar: ${matches.size}" else "Найдено записей: ${matches.size}", color = TextMuted, fontSize = 11.sp)
 
         matches.forEach { (brand: ApplianceBrand, err: ApplianceError) ->
             Surface(
@@ -2051,17 +2092,22 @@ private fun ApplianceRepairTab(
                         Text(brand.name, color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
                     }
                     Text(err.title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 14.sp)
-                    Text("Симптомы: ${err.symptoms}", color = TextMuted, fontSize = 12.sp)
-                    Text("Причина: ${err.cause}", color = Color.White, fontSize = 12.sp)
-                    Text("Проверить первым: ${err.checkFirst}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                    Text("Как починить: ${err.howToFix}", color = Emerald, fontSize = 12.sp)
+                    Text(if (isUz) "Belgilar: ${err.symptoms}" else "Симптомы: ${err.symptoms}", color = TextMuted, fontSize = 12.sp)
+                    Text(if (isUz) "Sabab: ${err.cause}" else "Причина: ${err.cause}", color = Color.White, fontSize = 12.sp)
+                    Text(if (isUz) "Birinçi tekşiring: ${err.checkFirst}" else "Проверить первым: ${err.checkFirst}", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                    Text(if (isUz) "Qanday tuzatiş: ${err.howToFix}" else "Как починить: ${err.howToFix}", color = Emerald, fontSize = 12.sp)
                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                         TextButton(onClick = {
                             onSave(categoryLabel, "${brand.name} ${err.code} — ${err.title} | ${err.howToFix}")
-                        }) { Text("Сохранить", color = Cyan, fontSize = 11.sp) }
+                        }) { Text(if (isUz) "Saqlaş" else "Сохранить", color = Cyan, fontSize = 11.sp) }
                         TextButton(onClick = {
-                            onAskGemini("$categoryLabel ${brand.name}, ошибка ${err.code} (${err.title}). Подскажи пошаговую диагностику и безопасный ремонт.")
-                        }) { Text("Спросить AI", color = Gold, fontSize = 11.sp) }
+                            val prompt = if (isUz) {
+                                "$categoryLabel ${brand.name}, ${err.code} xatosi (${err.title}). Qadam-baqadam diagnostika va xavfsiz ta’mirlashni ayt."
+                            } else {
+                                "$categoryLabel ${brand.name}, ошибка ${err.code} (${err.title}). Подскажи пошаговую диагностику и безопасный ремонт."
+                            }
+                            onAskGemini(prompt)
+                        }) { Text(if (isUz) "AI dan söraş" else "Спросить AI", color = Gold, fontSize = 11.sp) }
                     }
                 }
             }
@@ -2260,10 +2306,12 @@ private fun AiScreen(
 
 @Composable
 private fun DevicesScreen(
+    lang: AppLang,
     onBack: () -> Unit,
     onSave: (String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
+    val isUz = lang == AppLang.UZ
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val elmClient = remember { Elm327Client() }
@@ -2447,10 +2495,16 @@ private fun DevicesScreen(
                                     MiniBadge(code, Gold)
                                     Spacer(Modifier.weight(1f))
                                     TextButton(onClick = {
-                                        onAskGemini("Автомобиль Chevrolet/GM (Узбекистан). Ошибка OBD-II $code (${GmDtcCatalog.describe(code)}). Подскажи частые причины и порядок проверки.")
-                                    }) { Text("Спросить AI", color = Cyan, fontSize = 11.sp) }
+                                        val desc = if (isUz) GmDtcCatalogUz.describe(code) else GmDtcCatalog.describe(code)
+                                        val prompt = if (isUz) {
+                                            "Chevrolet/GM avtomobili (Özbekiston). OBD-II $code xatosi ($desc). Keng tarqalgan sabablar va tekşiriş tartibini ayt."
+                                        } else {
+                                            "Автомобиль Chevrolet/GM (Узбекистан). Ошибка OBD-II $code ($desc). Подскажи частые причины и порядок проверки."
+                                        }
+                                        onAskGemini(prompt)
+                                    }) { Text(if (isUz) "AI dan söraş" else "Спросить AI", color = Cyan, fontSize = 11.sp) }
                                 }
-                                Text(GmDtcCatalog.describe(code), color = Color.White, fontSize = 12.sp)
+                                Text(if (isUz) GmDtcCatalogUz.describe(code) else GmDtcCatalog.describe(code), color = Color.White, fontSize = 12.sp)
                             }
                         }
                     }
@@ -2520,7 +2574,8 @@ private fun DevicesScreen(
             Spacer(Modifier.height(6.dp))
             UzAutoHubSection(
                 onSave = onSave,
-                onAskGemini = onAskGemini
+                onAskGemini = onAskGemini,
+                lang = lang
             )
         }
     }
@@ -2528,19 +2583,26 @@ private fun DevicesScreen(
 
 @Composable
 private fun ProfessionsScreen(
+    lang: AppLang,
     onBack: () -> Unit,
     onOpenCalculator: (Int) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
+    val isUz = lang == AppLang.UZ
+    val itemsList = if (isUz) ProfessionsCatalogUz.items else ProfessionsCatalog.items
     var expandedId by remember { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize()) {
-        BrandTopBar("12 профессий", "Справочник, безопасность и быстрый запуск", onBack = onBack)
+        BrandTopBar(
+            if (isUz) "12 ta kasb" else "12 профессий",
+            if (isUz) "Ma’lumotnoma, xavfsizlik va tez işga tuşiriş" else "Справочник, безопасность и быстрый запуск",
+            onBack = onBack
+        )
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(ProfessionsCatalog.items, key = { it.id }) { guide: ProfessionGuide ->
+            items(itemsList, key = { it.id }) { guide: ProfessionGuide ->
                 val expanded = expandedId == guide.id
                 Surface(
                     color = if (expanded) CardElevated else CardGlass,
@@ -2564,14 +2626,14 @@ private fun ProfessionsScreen(
                             Icon(if (expanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore, null, tint = Gold)
                         }
                         if (expanded) {
-                            Text("Правило: ${guide.keyRule}", color = Color.White, fontSize = 13.sp)
-                            Text("Безопасность: ${guide.safetyNote}", color = Gold, fontSize = 12.sp)
+                            Text(if (isUz) "Qoida: ${guide.keyRule}" else "Правило: ${guide.keyRule}", color = Color.White, fontSize = 13.sp)
+                            Text(if (isUz) "Xavfsizlik: ${guide.safetyNote}" else "Безопасность: ${guide.safetyNote}", color = Gold, fontSize = 12.sp)
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Button(onClick = { onOpenCalculator(guide.calculatorTab) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                                    Text("Калькулятор", fontSize = 12.sp)
+                                    Text(if (isUz) "Kalkulyator" else "Калькулятор", fontSize = 12.sp)
                                 }
                                 OutlinedButton(onClick = { onAskGemini(guide.samplePrompt) }, shape = RoundedCornerShape(12.dp), modifier = Modifier.weight(1f)) {
-                                    Text("Спросить AI", color = Cyan, fontSize = 12.sp)
+                                    Text(if (isUz) "AI dan söraş" else "Спросить AI", color = Cyan, fontSize = 12.sp)
                                 }
                             }
                         }

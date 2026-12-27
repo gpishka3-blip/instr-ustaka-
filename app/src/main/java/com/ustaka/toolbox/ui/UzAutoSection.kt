@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -35,6 +36,8 @@ import androidx.compose.ui.unit.sp
 import com.ustaka.toolbox.bluetooth.GmDtcCatalog
 import com.ustaka.toolbox.domain.AutoElectricCalc
 import com.ustaka.toolbox.domain.UzAutoCatalog
+import com.ustaka.toolbox.domain.uz.GmDtcCatalogUz
+import com.ustaka.toolbox.domain.uz.UzAutoCatalogUz
 
 private val UzCard = Color(0xFF131B2A)
 private val UzCyan = Color(0xFF00D1FF)
@@ -47,21 +50,32 @@ private val UzHairline = Color(0x26FFFFFF)
 /**
  * Full UzAuto Motors / Chevrolet / GM Uzbekistan (2009–2025) technical hub:
  * model directory + protocol/ECU/connector/fuse cheat sheets + 12V/24V auto-electric calculator
- * + searchable GM DTC dictionary.
+ * + searchable GM DTC dictionary. Supports RU and reformed Uzbek (ÖZ).
  */
 @Composable
 fun UzAutoHubSection(
     onSave: (String) -> Unit,
-    onAskGemini: (String) -> Unit
+    onAskGemini: (String) -> Unit,
+    lang: AppLang = AppLang.RU
 ) {
-    var mode by remember { mutableStateOf("Модели") }
-    var selectedModelId by remember { mutableStateOf(UzAutoCatalog.models.first().id) }
+    val isUz = lang == AppLang.UZ
+    val models = if (isUz) UzAutoCatalogUz.models else UzAutoCatalog.models
+    val hardwareNote = if (isUz) UzAutoCatalogUz.hardwareNote else UzAutoCatalog.hardwareNote
+
+    var mode by remember { mutableIntStateOf(0) } // 0 = models, 1 = DTC, 2 = auto-electric
+    var selectedModelId by remember { mutableStateOf(models.first().id) }
     var dtcQuery by remember { mutableStateOf("") }
 
     var systemVolts by remember { mutableStateOf(12.0) }
     var currentStr by remember { mutableStateOf("15") }
     var lengthStr by remember { mutableStateOf("3.5") }
     var sectionStr by remember { mutableStateOf("2.5") }
+
+    val tabLabels = if (isUz) {
+        listOf("Modellar", "DTC kodlari", "Avtoelektrika")
+    } else {
+        listOf("Модели", "Коды DTC", "Автоэлектрика")
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(
@@ -72,20 +86,20 @@ fun UzAutoHubSection(
             letterSpacing = 1.1.sp
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf("Модели", "Коды DTC", "Автоэлектрика").forEach { label ->
-                FilterChip(selected = mode == label, onClick = { mode = label }, label = { Text(label, fontSize = 12.sp) })
+            tabLabels.forEachIndexed { idx, label ->
+                FilterChip(selected = mode == idx, onClick = { mode = idx }, label = { Text(label, fontSize = 12.sp) })
             }
         }
 
         when (mode) {
-            "Модели" -> {
+            0 -> {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1610)),
                     border = BorderStroke(1.dp, UzGold.copy(alpha = 0.4f)),
                     shape = RoundedCornerShape(14.dp)
                 ) {
                     Text(
-                        UzAutoCatalog.hardwareNote,
+                        hardwareNote,
                         color = UzGold,
                         fontSize = 11.sp,
                         lineHeight = 16.sp,
@@ -93,7 +107,7 @@ fun UzAutoHubSection(
                     )
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    UzAutoCatalog.models.forEach { m ->
+                    models.forEach { m ->
                         FilterChip(
                             selected = selectedModelId == m.id,
                             onClick = { selectedModelId = m.id },
@@ -101,7 +115,7 @@ fun UzAutoHubSection(
                         )
                     }
                 }
-                val model = UzAutoCatalog.models.first { it.id == selectedModelId }
+                val model = models.firstOrNull { it.id == selectedModelId } ?: models.first()
                 Card(
                     colors = CardDefaults.cardColors(containerColor = UzCard),
                     border = BorderStroke(1.dp, UzCyan.copy(alpha = 0.35f)),
@@ -123,20 +137,30 @@ fun UzAutoHubSection(
                                 )
                             }
                         }
-                        Text("Годы: ${model.years}", color = UzGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
-                        Text("Двигатели: ${model.engines}", color = Color.White, fontSize = 12.sp)
-                        Text("ЭБУ: ${model.ecu}", color = UzMuted, fontSize = 12.sp)
-                        Text("Разъём OBD-II: ${model.obdLocation}", color = UzCyan, fontSize = 12.sp)
-                        Text("Протокол: ${model.protocolHint}", color = UzMuted, fontSize = 12.sp)
+                        Text(if (isUz) "Yillar: ${model.years}" else "Годы: ${model.years}", color = UzGold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(if (isUz) "Dvigatellar: ${model.engines}" else "Двигатели: ${model.engines}", color = Color.White, fontSize = 12.sp)
+                        Text(if (isUz) "EBU: ${model.ecu}" else "ЭБУ: ${model.ecu}", color = UzMuted, fontSize = 12.sp)
+                        Text(if (isUz) "OBD-II raz’yomi: ${model.obdLocation}" else "Разъём OBD-II: ${model.obdLocation}", color = UzCyan, fontSize = 12.sp)
+                        Text(if (isUz) "Protokol: ${model.protocolHint}" else "Протокол: ${model.protocolHint}", color = UzMuted, fontSize = 12.sp)
 
                         Spacer(Modifier.height(2.dp))
-                        Text("Частые проблемы / ошибки (вкл. ГБО):", color = UzGold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            if (isUz) "Keng tarqalgan muammolar / xatolar (GBO bilan):" else "Частые проблемы / ошибки (вкл. ГБО):",
+                            color = UzGold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
                         model.commonIssues.forEach { issue ->
                             Text("• $issue", color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
                         }
 
                         Spacer(Modifier.height(2.dp))
-                        Text("Предохранители и реле (быстро):", color = UzCyan, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(
+                            if (isUz) "Predoxranitellar va relelar (tez ma’lumot):" else "Предохранители и реле (быстро):",
+                            color = UzCyan,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
                         model.fuseQuickNotes.forEach { fn ->
                             Text("• $fn", color = UzMuted, fontSize = 12.sp, lineHeight = 17.sp)
                         }
@@ -144,28 +168,40 @@ fun UzAutoHubSection(
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedButton(
                                 onClick = {
-                                    onAskGemini("Дай пошаговую карту диагностики для ${model.name} (${model.years}, ЭБУ ${model.ecu}, двигатели ${model.engines}) в условиях Узбекистана (бензин/метан ГБО).")
+                                    val prompt = if (isUz) {
+                                        "${model.name} (${model.years}, EBU ${model.ecu}, dvigatellar ${model.engines}) uçun Özbekiston şaroitida (benzin/metan GBO) qadam-baqadam diagnostika xaritasini ber."
+                                    } else {
+                                        "Дай пошаговую карту диагностики для ${model.name} (${model.years}, ЭБУ ${model.ecu}, двигатели ${model.engines}) в условиях Узбекистана (бензин/метан ГБО)."
+                                    }
+                                    onAskGemini(prompt)
                                 },
                                 shape = RoundedCornerShape(10.dp)
-                            ) { Text("Спросить AI", color = UzCyan, fontSize = 12.sp) }
+                            ) { Text(if (isUz) "AI dan söraş" else "Спросить AI", color = UzCyan, fontSize = 12.sp) }
                             TextButton(onClick = { onSave("${model.name} (${model.years}) — ${model.ecu} | ${model.protocolHint}") }) {
-                                Text("В историю", color = UzGold, fontSize = 12.sp)
+                                Text(if (isUz) "Tarixga" else "В историю", color = UzGold, fontSize = 12.sp)
                             }
                         }
                     }
                 }
             }
 
-            "Коды DTC" -> {
+            1 -> {
                 OutlinedTextField(
                     value = dtcQuery,
                     onValueChange = { dtcQuery = it },
-                    label = { Text("Поиск кода (P0299, P0171, U0100) или слова") },
+                    label = { Text(if (isUz) "Kod (P0299, P0171, U0100) yoki söz izlaş" else "Поиск кода (P0299, P0171, U0100) или слова") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
-                val matches = remember(dtcQuery) { GmDtcCatalog.search(dtcQuery).take(35) }
-                Text("Показано: ${matches.size} из ${GmDtcCatalog.allEntries().size} кодов GM/Chevrolet", color = UzMuted, fontSize = 11.sp)
+                val allCount = if (isUz) GmDtcCatalogUz.allEntries().size else GmDtcCatalog.allEntries().size
+                val matches = remember(dtcQuery, isUz) {
+                    (if (isUz) GmDtcCatalogUz.search(dtcQuery) else GmDtcCatalog.search(dtcQuery)).take(35)
+                }
+                Text(
+                    if (isUz) "Körsatildi: ${matches.size} / $allCount ta GM/Chevrolet kodi" else "Показано: ${matches.size} из $allCount кодов GM/Chevrolet",
+                    color = UzMuted,
+                    fontSize = 11.sp
+                )
                 matches.forEach { (code, desc) ->
                     Surface(
                         color = UzCard,
@@ -181,7 +217,14 @@ fun UzAutoHubSection(
                                 Text(code, color = UzGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
                                 Text(desc, color = Color.White, fontSize = 12.sp)
                             }
-                            TextButton(onClick = { onAskGemini("Ошибка GM/Chevrolet (UzAuto) $code ($desc). Как проверить датчики/проводку, типичные причины (учитывая ГБО метан/пропан)?") }) {
+                            TextButton(onClick = {
+                                val prompt = if (isUz) {
+                                    "GM/Chevrolet (UzAuto) xatosi $code ($desc). Datçik va simlarni qanday tekşiriş kerak, tipik sabablari (metan/propan GBO hisobga olinsa)?"
+                                } else {
+                                    "Ошибка GM/Chevrolet (UzAuto) $code ($desc). Как проверить датчики/проводку, типичные причины (учитывая ГБО метан/пропан)?"
+                                }
+                                onAskGemini(prompt)
+                            }) {
                                 Text("AI", color = UzCyan, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                             }
                         }
@@ -189,7 +232,7 @@ fun UzAutoHubSection(
                 }
             }
 
-            "Автоэлектрика" -> {
+            2 -> {
                 val iA = currentStr.replace(',', '.').toDoubleOrNull() ?: 0.0
                 val lM = lengthStr.replace(',', '.').toDoubleOrNull() ?: 0.0
                 val sMm2 = sectionStr.replace(',', '.').toDoubleOrNull() ?: 1.0
@@ -204,16 +247,21 @@ fun UzAutoHubSection(
                     shape = RoundedCornerShape(16.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("Калькулятор проводки 12 В / 24 В", color = UzCyan, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                        Text(
+                            if (isUz) "12 V / 24 V sim kalkulyatori" else "Калькулятор проводки 12 В / 24 В",
+                            color = UzCyan,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 14.sp
+                        )
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            FilterChip(selected = systemVolts == 12.0, onClick = { systemVolts = 12.0 }, label = { Text("12 В (легковые)") })
-                            FilterChip(selected = systemVolts == 24.0, onClick = { systemVolts = 24.0 }, label = { Text("24 В (грузовые)") })
+                            FilterChip(selected = systemVolts == 12.0, onClick = { systemVolts = 12.0 }, label = { Text(if (isUz) "12 V (yengil)" else "12 В (легковые)") })
+                            FilterChip(selected = systemVolts == 24.0, onClick = { systemVolts = 24.0 }, label = { Text(if (isUz) "24 V (yuk)" else "24 В (грузовые)") })
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             OutlinedTextField(
                                 value = currentStr,
                                 onValueChange = { currentStr = it },
-                                label = { Text("Ток, А") },
+                                label = { Text(if (isUz) "Tok, A" else "Ток, А") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -221,7 +269,7 @@ fun UzAutoHubSection(
                             OutlinedTextField(
                                 value = lengthStr,
                                 onValueChange = { lengthStr = it },
-                                label = { Text("Длина, м") },
+                                label = { Text(if (isUz) "Uzunlik, m" else "Длина, м") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
@@ -229,23 +277,43 @@ fun UzAutoHubSection(
                             OutlinedTextField(
                                 value = sectionStr,
                                 onValueChange = { sectionStr = it },
-                                label = { Text("Сечение, мм²") },
+                                label = { Text(if (isUz) "Kesim, mm²" else "Сечение, мм²") },
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                                 singleLine = true,
                                 modifier = Modifier.weight(1f)
                             )
                         }
                         val statusColor = if (dropPct <= 3.0) UzGreen else if (dropPct <= 5.0) UzGold else UzCoral
-                        Text("Падение напряжения (туда+обратно): %.2f В (%.1f%%)".format(dropV, dropPct), color = statusColor, fontWeight = FontWeight.Bold, fontSize = 13.sp)
-                        Text("Рекомендуемое сечение (≤3%): $recSec мм²", color = Color.White, fontSize = 13.sp)
-                        Text("Предохранитель (~125%): $recFuse А", color = UzGold, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                        Text(
+                            if (isUz) "Kuçlaniş tuşişi (boriş+qaytiş): %.2f V (%.1f%%)".format(dropV, dropPct)
+                            else "Падение напряжения (туда+обратно): %.2f В (%.1f%%)".format(dropV, dropPct),
+                            color = statusColor,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            if (isUz) "Tavsiya etilgan kesim (≤3%): $recSec mm²" else "Рекомендуемое сечение (≤3%): $recSec мм²",
+                            color = Color.White,
+                            fontSize = 13.sp
+                        )
+                        Text(
+                            if (isUz) "Predoxranitel (~125%): $recFuse A" else "Предохранитель (~125%): $recFuse А",
+                            color = UzGold,
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 13.sp
+                        )
                         OutlinedButton(
                             onClick = {
-                                onSave("Автоэлектрика ${systemVolts.toInt()}В: $iA А, $lM м, $sMm2 мм² -> ΔU=%.2f В (%.1f%%), рек. $recSec мм², пред. $recFuse А".format(dropV, dropPct))
+                                val label = if (isUz) {
+                                    "Avtoelektrika ${systemVolts.toInt()}V: $iA A, $lM m, $sMm2 mm² -> ΔU=%.2f V (%.1f%%), tavs. $recSec mm², pred. $recFuse A"
+                                } else {
+                                    "Автоэлектрика ${systemVolts.toInt()}В: $iA А, $lM м, $sMm2 мм² -> ΔU=%.2f В (%.1f%%), рек. $recSec мм², пред. $recFuse А"
+                                }
+                                onSave(label.format(dropV, dropPct))
                             },
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.fillMaxWidth()
-                        ) { Text("Сохранить расчёт в историю") }
+                        ) { Text(if (isUz) "Hisobni tarixga saqlaş" else "Сохранить расчёт в историю") }
                     }
                 }
             }
