@@ -368,6 +368,7 @@ private fun UstakaApp() {
                             }
                         )
                         Page.HISTORY -> HistoryScreen(
+                            lang = appLang,
                             history = prefs.history,
                             onBack = { navigateTo(Page.HOME) },
                             onDelete = { id -> scope.launch { AppPreferencesStore.deleteHistoryItem(context, id) } },
@@ -1655,8 +1656,8 @@ private fun CalculatorsScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             when (tab) {
-                0 -> SurfaceAndTileCalc(onSave)
-                1 -> ElectricalCalc(onSave)
+                0 -> SurfaceAndTileCalc(lang, onSave)
+                1 -> ElectricalCalc(lang, onSave)
                 2 -> WasherRepairTab(lang, onSave, onAskGemini)
                 3 -> ApplianceRepairTab(
                     lang = lang,
@@ -1703,15 +1704,16 @@ private fun CalculatorsScreen(
                     onAskGemini = onAskGemini
                 )
                 7 -> EstimateTab(onSave, strings)
-                8 -> SquareAngleCalc(onSave)
-                9 -> ConverterTab(onSave)
+                8 -> SquareAngleCalc(lang, onSave)
+                9 -> ConverterTab(lang, onSave)
             }
         }
     }
 }
 
 @Composable
-private fun SurfaceAndTileCalc(onSave: (String, String) -> Unit) {
+private fun SurfaceAndTileCalc(lang: AppLang, onSave: (String, String) -> Unit) {
+    val isUz = lang == AppLang.UZ
     var areaText by remember { mutableStateOf("18") }
     var tileW by remember { mutableStateOf("60") }
     var tileL by remember { mutableStateOf("60") }
@@ -1730,32 +1732,36 @@ private fun SurfaceAndTileCalc(onSave: (String, String) -> Unit) {
     val tiles = Calculations.tilesNeeded(area, w, l, wp)
     val paint = Calculations.paintLiters(area, cov, c, wp)
 
-    NumberField("Площадь поверхности (м²)", areaText) { areaText = it }
+    NumberField(if (isUz) "Yuzasi maydoni (m²)" else "Площадь поверхности (м²)", areaText) { areaText = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { NumberField("Шир. плитки (см)", tileW) { tileW = it } }
-        Box(Modifier.weight(1f)) { NumberField("Дл. плитки (см)", tileL) { tileL = it } }
+        Box(Modifier.weight(1f)) { NumberField(if (isUz) "Kafel eni (sm)" else "Шир. плитки (см)", tileW) { tileW = it } }
+        Box(Modifier.weight(1f)) { NumberField(if (isUz) "Kafel uz. (sm)" else "Дл. плитки (см)", tileL) { tileL = it } }
     }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { NumberField("Запас (%)", waste) { waste = it } }
-        Box(Modifier.weight(1f)) { NumberField("Расход (м²/л)", coverage) { coverage = it } }
+        Box(Modifier.weight(1f)) { NumberField(if (isUz) "Zaxira (%)" else "Запас (%)", waste) { waste = it } }
+        Box(Modifier.weight(1f)) { NumberField(if (isUz) "Sarf (m²/l)" else "Расход (м²/л)", coverage) { coverage = it } }
     }
-    NumberField("Количество слоёв краски", coats) { coats = it }
+    NumberField(if (isUz) "Böyoq qatlamlari soni" else "Количество слоёв краски", coats) { coats = it }
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        KpiCard("ПЛИТКА", tiles?.let { "$it шт" } ?: "—", Cyan, Modifier.weight(1f))
-        KpiCard("КРАСКА", paint?.let { "%.2f л".format(it) } ?: "—", Gold, Modifier.weight(1f))
+        KpiCard(if (isUz) "KAFEL" else "ПЛИТКА", tiles?.let { if (isUz) "$it dona" else "$it шт" } ?: "—", Cyan, Modifier.weight(1f))
+        KpiCard(if (isUz) "BÖYOQ" else "КРАСКА", paint?.let { if (isUz) "%.2f l".format(it) else "%.2f л".format(it) } ?: "—", Gold, Modifier.weight(1f))
     }
-    ResultCard("Площадь с запасом", "%.2f м²".format(totalArea))
+    ResultCard(if (isUz) "Zaxirali maydon" else "Площадь с запасом", if (isUz) "%.2f m²".format(totalArea) else "%.2f м²".format(totalArea))
 
     Button(
-        onClick = { onSave("Материалы", "Площадь ${"%.2f".format(totalArea)} м² | плитка ${tiles ?: 0} шт | краска ${paint?.let { "%.2f".format(it) } ?: "0"} л") },
+        onClick = {
+            if (isUz) onSave("Materiallar", "Maydon ${"%.2f".format(totalArea)} m² | kafel ${tiles ?: 0} dona | böyoq ${paint?.let { "%.2f".format(it) } ?: "0"} l")
+            else onSave("Материалы", "Площадь ${"%.2f".format(totalArea)} м² | плитка ${tiles ?: 0} шт | краска ${paint?.let { "%.2f".format(it) } ?: "0"} л")
+        },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
+    ) { Text(if (isUz) "Hisobni saqlaş" else "Сохранить расчёт", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
-private fun ElectricalCalc(onSave: (String, String) -> Unit) {
+private fun ElectricalCalc(lang: AppLang, onSave: (String, String) -> Unit) {
+    val isUz = lang == AppLang.UZ
     var threePhase by remember { mutableStateOf(false) }
     var powerW by remember { mutableStateOf("3500") }
     var voltageV by remember { mutableStateOf("230") }
@@ -1774,48 +1780,52 @@ private fun ElectricalCalc(onSave: (String, String) -> Unit) {
     val vDrop = if (threePhase) Calculations.voltageDropThreePhase(current, len, res) else Calculations.voltageDropSinglePhase(current, len, res)
     val vDropPct = if (v > 0) (vDrop / v) * 100.0 else 0.0
     val dropStatus = when {
-        vDropPct <= 3.0 -> "НОРМА (≤ 3%)"
-        vDropPct <= 5.0 -> "ДОПУСТИМО (3–5%)"
-        else -> "МНОГО (> 5%) — увеличь сечение"
+        vDropPct <= 3.0 -> if (isUz) "ME’YOR (≤ 3%)" else "НОРМА (≤ 3%)"
+        vDropPct <= 5.0 -> if (isUz) "RUXSAT (3–5%)" else "ДОПУСТИМО (3–5%)"
+        else -> if (isUz) "KÖP (> 5%) — kesimni oşiring" else "МНОГО (> 5%) — увеличь сечение"
     }
 
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         FilterChip(
             selected = !threePhase,
             onClick = { threePhase = false; voltageV = "230" },
-            label = { Text("1 фаза (230 В)") }
+            label = { Text(if (isUz) "1 faza (230 V)" else "1 фаза (230 В)") }
         )
         FilterChip(
             selected = threePhase,
             onClick = { threePhase = true; voltageV = "380" },
-            label = { Text("3 фазы (380 В)") }
+            label = { Text(if (isUz) "3 faza (380 V)" else "3 фазы (380 В)") }
         )
     }
-    NumberField("Мощность нагрузки (Вт)", powerW) { powerW = it }
+    NumberField(if (isUz) "Yuklama quvvati (Vt)" else "Мощность нагрузки (Вт)", powerW) { powerW = it }
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Box(Modifier.weight(1f)) { NumberField("Напряжение (В)", voltageV) { voltageV = it } }
+        Box(Modifier.weight(1f)) { NumberField(if (isUz) "Kuçlaniş (V)" else "Напряжение (В)", voltageV) { voltageV = it } }
         Box(Modifier.weight(1f)) { NumberField("cos φ", cosPhi) { cosPhi = it } }
     }
-    NumberField("Длина линии (м)", lengthM) { lengthM = it }
+    NumberField(if (isUz) "Liniya uzunligi (m)" else "Длина линии (м)", lengthM) { lengthM = it }
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        KpiCard("ТОК", "%.2f А".format(current), Cyan, Modifier.weight(1f))
-        KpiCard("МЕДЬ", "$section мм²", Gold, Modifier.weight(1f))
+        KpiCard(if (isUz) "TOK" else "ТОК", if (isUz) "%.2f A".format(current) else "%.2f А".format(current), Cyan, Modifier.weight(1f))
+        KpiCard(if (isUz) "MIS" else "МЕДЬ", if (isUz) "$section mm²" else "$section мм²", Gold, Modifier.weight(1f))
     }
-    ResultCard("Рекоменд. автомат", breaker)
-    ResultCard("Падение напряжения", "%.2f В (%.2f%%)".format(vDrop, vDropPct))
-    ResultCard("Оценка потерь", dropStatus)
+    ResultCard(if (isUz) "Tavsiya avtomat" else "Рекоменд. автомат", breaker)
+    ResultCard(if (isUz) "Kuçlaniş tuşişi" else "Падение напряжения", if (isUz) "%.2f V (%.2f%%)".format(vDrop, vDropPct) else "%.2f В (%.2f%%)".format(vDrop, vDropPct))
+    ResultCard(if (isUz) "Yöqotiş bahosi" else "Оценка потерь", dropStatus)
 
     Text(
-        "Справочный расчёт для однофазной медной линии. Проверяй способ прокладки и номинал автомата по ПУЭ.",
+        if (isUz) "Mis kabel liniyasi uçun ma’lumotnoma hisobi. Ötkaziş usuli va avtomat nominalini PUE böyiça tekşiring."
+        else "Справочный расчёт для медной линии. Проверяй способ прокладки и номинал автомата по ПУЭ.",
         color = Gold,
         fontSize = 11.sp
     )
     Button(
-        onClick = { onSave("Электрика", "${"%.0f".format(p)} Вт / ${"%.0f".format(v)} В | ток ${"%.2f".format(current)} А | медь $section мм² | ΔU ${"%.2f".format(vDropPct)}%") },
+        onClick = {
+            if (isUz) onSave("Elektrika", "${"%.0f".format(p)} Vt / ${"%.0f".format(v)} V | tok ${"%.2f".format(current)} A | mis $section mm² | ΔU ${"%.2f".format(vDropPct)}%")
+            else onSave("Электрика", "${"%.0f".format(p)} Вт / ${"%.0f".format(v)} В | ток ${"%.2f".format(current)} А | медь $section мм² | ΔU ${"%.2f".format(vDropPct)}%")
+        },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
+    ) { Text(if (isUz) "Hisobni saqlaş" else "Сохранить расчёт", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -2116,7 +2126,8 @@ private fun ApplianceRepairTab(
 }
 
 @Composable
-private fun SquareAngleCalc(onSave: (String, String) -> Unit) {
+private fun SquareAngleCalc(lang: AppLang, onSave: (String, String) -> Unit) {
+    val isUz = lang == AppLang.UZ
     var lenText by remember { mutableStateOf("3,0") }
     var widText by remember { mutableStateOf("4,0") }
     var measuredText by remember { mutableStateOf("5,00") }
@@ -2127,50 +2138,69 @@ private fun SquareAngleCalc(onSave: (String, String) -> Unit) {
     val measured = Calculations.parseDecimal(measuredText) ?: expected
     val diffMm = Calculations.diagonalDeviationMm(expected, measured)
 
-    NumberField("Сторона A (м)", lenText) { lenText = it }
-    NumberField("Сторона B (м)", widText) { widText = it }
-    NumberField("Фактическая диагональ (м)", measuredText) { measuredText = it }
+    NumberField(if (isUz) "Tomon A (m)" else "Сторона A (м)", lenText) { lenText = it }
+    NumberField(if (isUz) "Tomon B (m)" else "Сторона B (м)", widText) { widText = it }
+    NumberField(if (isUz) "Haqiqiy diagonal (m)" else "Фактическая диагональ (м)", measuredText) { measuredText = it }
 
     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        KpiCard("ЭТАЛОН 90°", "%.3f м".format(expected), Cyan, Modifier.weight(1f))
-        KpiCard("ОТКЛОНЕНИЕ", "%.1f мм".format(diffMm), if (diffMm <= 5.0) Emerald else Gold, Modifier.weight(1f))
+        KpiCard(if (isUz) "ETALON 90°" else "ЭТАЛОН 90°", if (isUz) "%.3f m".format(expected) else "%.3f м".format(expected), Cyan, Modifier.weight(1f))
+        KpiCard(if (isUz) "OĞİŞ" else "ОТКЛОНЕНИЕ", if (isUz) "%.1f mm".format(diffMm) else "%.1f мм".format(diffMm), if (diffMm <= 5.0) Emerald else Gold, Modifier.weight(1f))
     }
 
     Button(
-        onClick = { onSave("Угол 90°", "A=${"%.2f".format(l)} м, B=${"%.2f".format(w)} м | эталон ${"%.3f".format(expected)} м | откл. ${"%.1f".format(diffMm)} мм") },
+        onClick = {
+            if (isUz) onSave("Burçak 90°", "A=${"%.2f".format(l)} m, B=${"%.2f".format(w)} m | etalon ${"%.3f".format(expected)} m | oğiş ${"%.1f".format(diffMm)} mm")
+            else onSave("Угол 90°", "A=${"%.2f".format(l)} м, B=${"%.2f".format(w)} м | эталон ${"%.3f".format(expected)} м | откл. ${"%.1f".format(diffMm)} мм")
+        },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) { Text("Сохранить расчёт", fontWeight = FontWeight.Bold) }
+    ) { Text(if (isUz) "Hisobni saqlaş" else "Сохранить расчёт", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
-private fun ConverterTab(onSave: (String, String) -> Unit) {
+private fun ConverterTab(lang: AppLang, onSave: (String, String) -> Unit) {
+    val isUz = lang == AppLang.UZ
     var category by remember { mutableStateOf(ConverterCategory.LENGTH) }
     var rawValue by remember { mutableStateOf("1,0") }
     val value = Calculations.parseDecimal(rawValue) ?: 0.0
-    val results = UnitConverter.convert(category, value)
+    val results = UnitConverter.convert(category, value, isUz)
+
+    fun catTitle(c: ConverterCategory): String = if (!isUz) c.title else when (c) {
+        ConverterCategory.LENGTH -> "Uzunlik"
+        ConverterCategory.AREA -> "Maydon"
+        ConverterCategory.TEMP -> "Harorat"
+        ConverterCategory.POWER -> "Quvvat"
+        ConverterCategory.PRESSURE -> "Bosim"
+    }
+    fun catHint(c: ConverterCategory): String = if (!isUz) c.hint else when (c) {
+        ConverterCategory.LENGTH -> "Metr (m)"
+        ConverterCategory.AREA -> "Kvadrat metr (m²)"
+        ConverterCategory.TEMP -> "Harorat (°C)"
+        ConverterCategory.POWER -> "Kilovatt (kVt)"
+        ConverterCategory.PRESSURE -> "Bar (bar)"
+    }
 
     Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         ConverterCategory.entries.forEach { cat ->
             FilterChip(
                 selected = category == cat,
                 onClick = { category = cat },
-                label = { Text(cat.title, fontSize = 12.sp) }
+                label = { Text(catTitle(cat), fontSize = 12.sp) }
             )
         }
     }
-    NumberField(category.hint, rawValue) { rawValue = it }
+    NumberField(catHint(category), rawValue) { rawValue = it }
     results.forEach { line ->
         ResultCard(line.label, line.value)
     }
     Button(
         onClick = {
-            val summary = "${category.title}: $rawValue → " + results.joinToString(" | ") { "${it.label}: ${it.value}" }
-            onSave("Конвертер", summary)
+            val summary = "${catTitle(category)}: $rawValue → " + results.joinToString(" | ") { "${it.label}: ${it.value}" }
+            onSave(if (isUz) "Konverter" else "Конвертер", summary)
         },
         shape = RoundedCornerShape(14.dp),
         modifier = Modifier.fillMaxWidth().height(48.dp)
-    ) { Text("Сохранить результат", fontWeight = FontWeight.Bold) }
+    ) { Text(if (isUz) "Natijani saqlaş" else "Сохранить результат", fontWeight = FontWeight.Bold) }
 }
 
 @Composable
@@ -2317,7 +2347,7 @@ private fun DevicesScreen(
     val elmClient = remember { Elm327Client() }
 
     var scanResult by remember { mutableStateOf<BluetoothScanResult?>(null) }
-    var status by remember { mutableStateOf("Bluetooth ещё не проверен") }
+    var status by remember(isUz) { mutableStateOf(if (isUz) "Bluetooth hali tekşirilmagan" else "Bluetooth ещё не проверен") }
     var connectedName by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     var terminalLog by remember { mutableStateOf("") }
@@ -2340,12 +2370,12 @@ private fun DevicesScreen(
             val found = BluetoothTools.pairedDevices(context)
             scanResult = found
             status = when (found.state) {
-                BluetoothState.UNAVAILABLE -> "На устройстве нет адаптера Bluetooth"
-                BluetoothState.DISABLED -> "Bluetooth выключен — включи его в настройках"
-                BluetoothState.READY -> "Найдено сопряжённых устройств: ${found.devices.size}"
+                BluetoothState.UNAVAILABLE -> if (isUz) "Qurilmada Bluetooth adapteri yöq" else "На устройстве нет адаптера Bluetooth"
+                BluetoothState.DISABLED -> if (isUz) "Bluetooth öçirilgan — sozlamalarda yoqing" else "Bluetooth выключен — включи его в настройках"
+                BluetoothState.READY -> if (isUz) "Topilgan ulangan qurilmalar: ${found.devices.size}" else "Найдено сопряжённых устройств: ${found.devices.size}"
             }
         } else {
-            status = "Нет разрешений Bluetooth"
+            status = if (isUz) "Bluetooth ruxsatlari berilmagan" else "Нет разрешений Bluetooth"
         }
     }
 
@@ -2358,7 +2388,7 @@ private fun DevicesScreen(
                 val line = "$label ($command): $decoded  [raw: $raw]"
                 terminalLog = if (terminalLog.isBlank()) line else "$line\n$terminalLog"
             } catch (e: Exception) {
-                status = "Ошибка команды: ${e.message}"
+                status = if (isUz) "Buyruq xatosi: ${e.message}" else "Ошибка команды: ${e.message}"
             } finally {
                 busy = false
             }
@@ -2366,7 +2396,7 @@ private fun DevicesScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        BrandTopBar("OBD-II / Bluetooth", "ELM327 · живые PID · расшифровка DTC", onBack = onBack)
+        BrandTopBar("OBD-II / Bluetooth", if (isUz) "ELM327 · jonli PID · DTC izohi" else "ELM327 · живые PID · расшифровка DTC", onBack = onBack)
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -2378,10 +2408,10 @@ private fun DevicesScreen(
             ) {
                 Icon(Icons.AutoMirrored.Filled.BluetoothSearching, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Найти сопряжённые устройства", fontWeight = FontWeight.Bold)
+                Text(if (isUz) "Ulangan qurilmalarni topiş" else "Найти сопряжённые устройства", fontWeight = FontWeight.Bold)
             }
 
-            ResultCard("Статус", status)
+            ResultCard(if (isUz) "Holat" else "Статус", status)
 
             scanResult?.devices.orEmpty().forEach { paired: PairedDevice ->
                 Surface(
@@ -2390,14 +2420,14 @@ private fun DevicesScreen(
                     border = BorderStroke(1.dp, if (paired.isLikelyObd) Gold.copy(alpha = 0.45f) else Hairline),
                     modifier = Modifier.fillMaxWidth().clickable {
                         busy = true
-                        status = "Подключение к ${paired.name}…"
+                        status = if (isUz) "${paired.name} ga ulanilmoqda…" else "Подключение к ${paired.name}…"
                         scope.launch {
                             try {
                                 val hello = elmClient.connect(context, paired.device)
                                 connectedName = paired.name
-                                status = "Подключено: ${paired.name} ($hello)"
+                                status = if (isUz) "Ulandi: ${paired.name} ($hello)" else "Подключено: ${paired.name} ($hello)"
                             } catch (e: Exception) {
-                                status = "Не удалось подключиться: ${e.message}"
+                                status = if (isUz) "Ulanib bölmadi: ${e.message}" else "Не удалось подключиться: ${e.message}"
                             } finally {
                                 busy = false
                             }
@@ -2421,20 +2451,20 @@ private fun DevicesScreen(
             }
 
             if (connectedName != null) {
-                Text("ЧЕВРОЛЕТ / GM ДВИГАТЕЛЬ", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
+                Text(if (isUz) "CHEVROLET / GM DVIGATEL" else "ЧЕВРОЛЕТ / GM ДВИГАТЕЛЬ", color = Gold, fontSize = 10.sp, fontWeight = FontWeight.Bold, letterSpacing = 1.sp)
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { sendPid("Обороты", "010C") { ObdDecoder.parseRpm(it)?.let { r -> "$r об/мин" } ?: "н/д" } }, label = { Text("RPM") })
-                    AssistChip(onClick = { sendPid("Скорость", "010D") { ObdDecoder.parseSpeedKmh(it)?.let { s -> "$s км/ч" } ?: "н/д" } }, label = { Text("Скорость") })
-                    AssistChip(onClick = { sendPid("ОЖ", "0105") { ObdDecoder.parseCoolantTempC(it)?.let { t -> "$t °C" } ?: "н/д" } }, label = { Text("Темп. ОЖ") })
-                    AssistChip(onClick = { sendPid("АКБ", "ATRV") { ObdDecoder.parseBatteryVoltage(it) ?: it } }, label = { Text("АКБ") })
-                    AssistChip(onClick = { sendPid("Протокол", "ATDPN") { ObdDecoder.parseProtocolCode(it) } }, label = { Text("Протокол") })
+                    AssistChip(onClick = { sendPid(if (isUz) "Oborot" else "Обороты", "010C") { ObdDecoder.parseRpm(it)?.let { r -> "$r rpm" } ?: "n/a" } }, label = { Text("RPM") })
+                    AssistChip(onClick = { sendPid(if (isUz) "Tezlik" else "Скорость", "010D") { ObdDecoder.parseSpeedKmh(it)?.let { s -> if (isUz) "$s km/s" else "$s км/ч" } ?: "n/a" } }, label = { Text(if (isUz) "Tezlik" else "Скорость") })
+                    AssistChip(onClick = { sendPid(if (isUz) "Harorat" else "ОЖ", "0105") { ObdDecoder.parseCoolantTempC(it)?.let { t -> "$t °C" } ?: "n/a" } }, label = { Text(if (isUz) "Suyuq. har." else "Темп. ОЖ") })
+                    AssistChip(onClick = { sendPid("AKB", "ATRV") { ObdDecoder.parseBatteryVoltage(it) ?: it } }, label = { Text(if (isUz) "AKB" else "АКБ") })
+                    AssistChip(onClick = { sendPid(if (isUz) "Protokol" else "Протокол", "ATDPN") { ObdDecoder.parseProtocolCode(it) } }, label = { Text(if (isUz) "Protokol" else "Протокол") })
                 }
                 Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    AssistChip(onClick = { sendPid("STFT", "0106") { ObdDecoder.parseStftPercent(it)?.let { v -> "%.1f%%".format(v) } ?: "н/д" } }, label = { Text("STFT %") })
-                    AssistChip(onClick = { sendPid("LTFT", "0107") { ObdDecoder.parseLtftPercent(it)?.let { v -> "%.1f%%".format(v) } ?: "н/д" } }, label = { Text("LTFT %") })
-                    AssistChip(onClick = { sendPid("MAP", "010B") { ObdDecoder.parseMapKpa(it)?.let { v -> "$v кПа" } ?: "н/д" } }, label = { Text("MAP кПа") })
-                    AssistChip(onClick = { sendPid("Дроссель", "0111") { ObdDecoder.parseThrottlePercent(it)?.let { v -> "$v%" } ?: "н/д" } }, label = { Text("Дроссель") })
-                    AssistChip(onClick = { sendPid("Нагрузка", "0104") { ObdDecoder.parseEngineLoadPercent(it)?.let { v -> "$v%" } ?: "н/д" } }, label = { Text("Нагрузка") })
+                    AssistChip(onClick = { sendPid("STFT", "0106") { ObdDecoder.parseStftPercent(it)?.let { v -> "%.1f%%".format(v) } ?: "n/a" } }, label = { Text("STFT %") })
+                    AssistChip(onClick = { sendPid("LTFT", "0107") { ObdDecoder.parseLtftPercent(it)?.let { v -> "%.1f%%".format(v) } ?: "n/a" } }, label = { Text("LTFT %") })
+                    AssistChip(onClick = { sendPid("MAP", "010B") { ObdDecoder.parseMapKpa(it)?.let { v -> "$v kPa" } ?: "n/a" } }, label = { Text("MAP kPa") })
+                    AssistChip(onClick = { sendPid(if (isUz) "Drossel" else "Дроссель", "0111") { ObdDecoder.parseThrottlePercent(it)?.let { v -> "$v%" } ?: "n/a" } }, label = { Text(if (isUz) "Drossel" else "Дроссель") })
+                    AssistChip(onClick = { sendPid(if (isUz) "Yuklama" else "Нагрузка", "0104") { ObdDecoder.parseEngineLoadPercent(it)?.let { v -> "$v%" } ?: "n/a" } }, label = { Text(if (isUz) "Yuklama" else "Нагрузка") })
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
                     Button(
@@ -2451,11 +2481,11 @@ private fun DevicesScreen(
                                     val ltft = ObdDecoder.parseLtftPercent(elmClient.send("0107"))?.let { "%.1f%%".format(it) } ?: "н/д"
                                     val codes = ObdDecoder.parseDtcCodes(elmClient.send("03"))
                                     dtcCodes = codes
-                                    val report = "АВТОСКАН: $proto | АКБ $volt | RPM $rpm | ОЖ $ect | STFT $stft | LTFT $ltft | DTC: ${if (codes.isEmpty()) "нет" else codes.joinToString()}"
+                                    val report = "AVTOSKAN: $proto | AKB $volt | RPM $rpm | ECT $ect | STFT $stft | LTFT $ltft | DTC: ${if (codes.isEmpty()) "yöq" else codes.joinToString()}"
                                     terminalLog = if (terminalLog.isBlank()) report else "$report\n$terminalLog"
-                                    status = "Автоскан завершён"
+                                    status = if (isUz) "Avtoskan tugadi" else "Автоскан завершён"
                                 } catch (e: Exception) {
-                                    status = "Ошибка автоскана: ${e.message}"
+                                    status = if (isUz) "Avtoskan xatosi: ${e.message}" else "Ошибка автоскана: ${e.message}"
                                 } finally {
                                     busy = false
                                 }
@@ -2463,14 +2493,14 @@ private fun DevicesScreen(
                         },
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.weight(1f)
-                    ) { Text("Автоскан", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
+                    ) { Text(if (isUz) "Avtoskan" else "Автоскан", fontSize = 12.sp, fontWeight = FontWeight.Bold) }
                     OutlinedButton(
                         enabled = !busy,
                         onClick = {
-                            sendPid("Ошибки DTC", "03") { raw ->
+                            sendPid("DTC (03)", "03") { raw ->
                                 val codes = ObdDecoder.parseDtcCodes(raw)
                                 dtcCodes = codes
-                                if (codes.isEmpty()) "Ошибок нет" else codes.joinToString(", ")
+                                if (codes.isEmpty()) (if (isUz) "Xatolar yöq" else "Ошибок нет") else codes.joinToString(", ")
                             }
                         },
                         shape = RoundedCornerShape(12.dp)
@@ -2480,7 +2510,7 @@ private fun DevicesScreen(
                         onClick = { showClearDialog = true },
                         shape = RoundedCornerShape(12.dp),
                         border = BorderStroke(1.dp, Coral.copy(alpha = 0.6f))
-                    ) { Text("Сброс (04)", color = Coral, fontSize = 12.sp) }
+                    ) { Text(if (isUz) "Tozalaş (04)" else "Сброс (04)", color = Coral, fontSize = 12.sp) }
                 }
                 if (dtcCodes.isNotEmpty()) {
                     dtcCodes.forEach { code ->
@@ -2514,7 +2544,7 @@ private fun DevicesScreen(
                     OutlinedTextField(
                         value = customCmd,
                         onValueChange = { customCmd = it.uppercase() },
-                        label = { Text("AT / PID команда") },
+                        label = { Text(if (isUz) "AT / PID buyruq" else "AT / PID команда") },
                         singleLine = true,
                         modifier = Modifier.weight(1f)
                     )
@@ -2527,21 +2557,22 @@ private fun DevicesScreen(
                     onClick = {
                         elmClient.close()
                         connectedName = null
-                        status = "Адаптер отключён"
+                        status = if (isUz) "Adapter uzildi" else "Адаптер отключён"
                     },
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Отключить ELM327", color = Coral) }
+                ) { Text(if (isUz) "ELM327 ni uziş" else "Отключить ELM327", color = Coral) }
             }
 
             if (showClearDialog) {
                 AlertDialog(
                     onDismissRequest = { showClearDialog = false },
                     containerColor = SurfaceDark,
-                    title = { Text("Сбросить ошибки ЭБУ (04)?", color = Color.White) },
+                    title = { Text(if (isUz) "EBU xatolarini tozalaş (04)?" else "Сбросить ошибки ЭБУ (04)?", color = Color.White) },
                     text = {
                         Text(
-                            "Сначала сохрани коды ошибок. Зажигание должно быть включено, двигатель — заглушен.",
+                            if (isUz) "Avval xato kodlarini saqlang. Öt oldiriş yoqilgan, dvigatel esa öçirilgan bölişi kerak."
+                            else "Сначала сохрани коды ошибок. Зажигание должно быть включено, двигатель — заглушен.",
                             color = TextMuted,
                             fontSize = 13.sp
                         )
@@ -2550,11 +2581,11 @@ private fun DevicesScreen(
                         TextButton(onClick = {
                             showClearDialog = false
                             dtcCodes = emptyList()
-                            sendPid("Сброс DTC", "04") { "Команда 04 отправлена" }
-                        }) { Text("Сбросить", color = Coral, fontWeight = FontWeight.Bold) }
+                            sendPid(if (isUz) "DTC tozalaş" else "Сброс DTC", "04") { if (isUz) "04 buyruği yuborildi" else "Команда 04 отправлена" }
+                        }) { Text(if (isUz) "Tozalaş" else "Сбросить", color = Coral, fontWeight = FontWeight.Bold) }
                     },
                     dismissButton = {
-                        TextButton(onClick = { showClearDialog = false }) { Text("Отмена", color = Cyan) }
+                        TextButton(onClick = { showClearDialog = false }) { Text(if (isUz) "Bekor" else "Отмена", color = Cyan) }
                     }
                 )
             }
@@ -2566,7 +2597,7 @@ private fun DevicesScreen(
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                         Text(terminalLog, color = Emerald, fontFamily = FontFamily.Monospace, fontSize = 11.sp)
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                            TextButton(onClick = { onSave(terminalLog.take(300)) }) { Text("Сохранить лог", color = Cyan) }
+                            TextButton(onClick = { onSave(terminalLog.take(300)) }) { Text(if (isUz) "Logni saqlaş" else "Сохранить лог", color = Cyan) }
                         }
                     }
                 }
@@ -2646,33 +2677,36 @@ private fun ProfessionsScreen(
 
 @Composable
 private fun HistoryScreen(
+    lang: AppLang,
     history: List<HistoryEntry>,
     onBack: () -> Unit,
     onDelete: (Long) -> Unit,
     onClearAll: () -> Unit
 ) {
+    val isUz = lang == AppLang.UZ
+    val allLabel = if (isUz) "Hammasi" else "Все"
     val context = LocalContext.current
     val fmt = remember { SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()) }
     var search by remember { mutableStateOf("") }
-    var selectedCategory by remember { mutableStateOf("Все") }
-    val categories = remember(history) { listOf("Все") + history.map { it.category }.distinct().sorted() }
-    val filtered = remember(history, search, selectedCategory) {
+    var selectedCategory by remember(allLabel) { mutableStateOf(allLabel) }
+    val categories = remember(history, allLabel) { listOf(allLabel) + history.map { it.category }.distinct().sorted() }
+    val filtered = remember(history, search, selectedCategory, allLabel) {
         history.filter { entry ->
-            (selectedCategory == "Все" || entry.category == selectedCategory) &&
+            (selectedCategory == allLabel || entry.category == selectedCategory) &&
                 (search.isBlank() || entry.text.contains(search, ignoreCase = true) || entry.category.contains(search, ignoreCase = true))
         }
     }
 
     Column(Modifier.fillMaxSize()) {
         BrandTopBar(
-            title = "История расчётов",
-            subtitle = "Сохраняется локально (DataStore) · ${history.size} записей",
+            title = if (isUz) "Hisoblar tarixi" else "История расчётов",
+            subtitle = if (isUz) "Lokal saqlanadi (DataStore) · ${history.size} ta yozuv" else "Сохраняется локально (DataStore) · ${history.size} записей",
             onBack = onBack,
             actions = {
                 if (history.isNotEmpty()) {
                     IconButton(onClick = {
                         val report = buildString {
-                            appendLine("USTAKA TOOLBOX — Отчёт по расчётам")
+                            appendLine(if (isUz) "Instro PRO — Hisoblar hisoboti" else "Instro PRO — Отчёт по расчётам")
                             appendLine()
                             history.forEach { entry ->
                                 appendLine("[${entry.category}] ${fmt.format(Date(entry.timestampMs))}")
@@ -2682,20 +2716,20 @@ private fun HistoryScreen(
                         }
                         shareText(context, report)
                     }) {
-                        Icon(Icons.Default.Share, "Экспорт отчёта", tint = Cyan)
+                        Icon(Icons.Default.Share, if (isUz) "Hisobotni ulaşiş" else "Экспорт отчёта", tint = Cyan)
                     }
                 }
             }
         )
         if (history.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Пока нет сохранённых расчётов", color = TextMuted)
+                Text(if (isUz) "Hozirça saqlangan hisoblar yöq" else "Пока нет сохранённых расчётов", color = TextMuted)
             }
         } else {
             OutlinedTextField(
                 value = search,
                 onValueChange = { search = it },
-                placeholder = { Text("Поиск по истории…", fontSize = 12.sp) },
+                placeholder = { Text(if (isUz) "Tarix böyiça izlaş…" else "Поиск по истории…", fontSize = 12.sp) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 4.dp)
@@ -2717,9 +2751,9 @@ private fun HistoryScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Найдено: ${filtered.size}", color = TextMuted, fontSize = 11.sp)
+                Text(if (isUz) "Topildi: ${filtered.size}" else "Найдено: ${filtered.size}", color = TextMuted, fontSize = 11.sp)
                 TextButton(onClick = onClearAll) {
-                    Text("Очистить всё", color = Coral, fontSize = 12.sp)
+                    Text(if (isUz) "Hammasini tozalaş" else "Очистить всё", color = Coral, fontSize = 12.sp)
                 }
             }
             LazyColumn(
@@ -2741,13 +2775,13 @@ private fun HistoryScreen(
                             Text(item.text, color = Color.White, fontSize = 13.sp)
                             Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
                                 TextButton(onClick = { copyToClipboard(context, item.category, item.text) }) {
-                                    Text("Копировать", color = Cyan, fontSize = 12.sp)
+                                    Text(if (isUz) "Nusxa oliş" else "Копировать", color = Cyan, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { shareText(context, "${item.category}\n${item.text}") }) {
-                                    Text("Поделиться", color = Cyan, fontSize = 12.sp)
+                                    Text(if (isUz) "Ulaşiş" else "Поделиться", color = Cyan, fontSize = 12.sp)
                                 }
                                 TextButton(onClick = { onDelete(item.id) }) {
-                                    Text("Удалить", color = Coral, fontSize = 12.sp)
+                                    Text(if (isUz) "Öçiriş" else "Удалить", color = Coral, fontSize = 12.sp)
                                 }
                             }
                         }
