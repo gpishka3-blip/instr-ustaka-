@@ -1937,8 +1937,9 @@ private fun AiScreen(
 
     var endpoint by remember(prefs.geminiEndpoint) { mutableStateOf(prefs.geminiEndpoint) }
     var prompt by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Gemini подключается через твой защищённый HTTPS Worker. Ключ API в APK не хранится.") }
+    var answer by remember { mutableStateOf("Задай вопрос по ремонту, электрике, котлам, бойлерам или авто UzAuto / Chevrolet.") }
     var busy by remember { mutableStateOf(false) }
+    var showServerSettings by remember { mutableStateOf(false) }
 
     LaunchedEffect(initialPrompt) {
         if (initialPrompt.isNotBlank()) {
@@ -1961,35 +1962,49 @@ private fun AiScreen(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            OutlinedTextField(
-                value = endpoint,
-                onValueChange = { endpoint = it },
-                label = { Text("Адрес HTTPS-прокси Gemini (Cloudflare Worker)") },
-                placeholder = { Text("https://ustaka-proxy.workers.dev") },
-                modifier = Modifier.fillMaxWidth(),
-                singleLine = true
-            )
-            OutlinedButton(
-                onClick = {
-                    if (endpoint.isNotBlank()) {
-                        onSaveEndpoint(endpoint)
-                        busy = true
-                        scope.launch {
-                            answer = try {
-                                GeminiGateway.checkHealth(endpoint)
-                            } catch (e: Exception) {
-                                "Проверка не прошла: ${e.message}"
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text("Сервер Gemini подключён", color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                TextButton(onClick = { showServerSettings = !showServerSettings }) {
+                    Icon(Icons.Default.Settings, null, tint = TextMuted, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(if (showServerSettings) "Скрыть" else "Настройки сервера", color = TextMuted, fontSize = 11.sp)
+                }
+            }
+            if (showServerSettings) {
+                OutlinedTextField(
+                    value = endpoint,
+                    onValueChange = { endpoint = it },
+                    label = { Text("Адрес HTTPS-прокси Gemini (Cloudflare Worker)") },
+                    placeholder = { Text("https://ustaka-proxy.workers.dev") },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true
+                )
+                OutlinedButton(
+                    onClick = {
+                        if (endpoint.isNotBlank()) {
+                            onSaveEndpoint(endpoint)
+                            busy = true
+                            scope.launch {
+                                answer = try {
+                                    GeminiGateway.checkHealth(endpoint)
+                                } catch (e: Exception) {
+                                    "Проверка не прошла: ${e.message}"
+                                }
+                                busy = false
                             }
-                            busy = false
+                        } else {
+                            answer = "Сначала вставь HTTPS-адрес твоего Cloudflare Worker."
                         }
-                    } else {
-                        answer = "Сначала вставь HTTPS-адрес твоего Cloudflare Worker."
-                    }
-                },
-                enabled = !busy,
-                shape = RoundedCornerShape(12.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) { Text("Проверить связь с Worker", color = Cyan, fontSize = 12.sp) }
+                    },
+                    enabled = !busy,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Проверить связь с Worker", color = Cyan, fontSize = 12.sp) }
+            }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quickPrompts.forEach { qp ->
                     AssistChip(onClick = { prompt = qp }, label = { Text(qp, fontSize = 11.sp) })
