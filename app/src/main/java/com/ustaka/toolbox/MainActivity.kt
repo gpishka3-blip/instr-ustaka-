@@ -52,7 +52,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
+import android.graphics.Bitmap
+import android.graphics.Paint
+import android.util.Base64
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.vector.ImageVector
+import java.io.ByteArrayOutputStream
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -281,6 +286,7 @@ private fun UstakaApp() {
                             }
                         )
                         Page.CAMERA -> CameraScreen(
+                            geminiEndpoint = prefs.geminiEndpoint,
                             onAskGemini = { hint ->
                                 aiDraftPrompt = hint
                                 navigateTo(Page.AI)
@@ -534,22 +540,22 @@ private fun HomeScreen(
             }
         }
 
-        // Compact 1-Row OTA Status Pill
-        val hasUpdate = availableUpdate != null
+        // OTA Update Card with unmistakable action button
+        val hasUpdate = availableUpdate != null || downloadedApk != null
         Surface(
             color = if (hasUpdate) CyanSoft else CardGlass,
-            shape = RoundedCornerShape(14.dp),
-            border = BorderStroke(1.dp, if (hasUpdate) Cyan.copy(alpha = 0.5f) else Hairline),
+            shape = RoundedCornerShape(16.dp),
+            border = BorderStroke(1.dp, if (hasUpdate) Gold.copy(alpha = 0.65f) else Hairline),
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clickable { if (hasUpdate || downloadedApk != null) onInstallOrDownload() else onOpenSettings() }
+                .clickable { if (hasUpdate) onInstallOrDownload() else onOpenSettings() }
         ) {
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+            Column(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Box(
                         Modifier
-                            .size(8.dp)
+                            .size(9.dp)
                             .clip(CircleShape)
                             .background(if (hasUpdate) Gold else Emerald)
                     )
@@ -557,31 +563,41 @@ private fun HomeScreen(
                     Text(
                         text = if (checkingUpdate) "Проверка обновлений GitHub…" else updateMessage,
                         color = if (hasUpdate) Color.White else TextMuted,
-                        fontSize = 11.sp,
-                        fontWeight = if (hasUpdate) FontWeight.SemiBold else FontWeight.Normal,
-                        maxLines = 1,
+                        fontSize = 12.sp,
+                        fontWeight = if (hasUpdate) FontWeight.Bold else FontWeight.Normal,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = when {
-                            downloadedApk != null -> "Установить"
-                            hasUpdate -> "Обновить"
-                            else -> "GitHub"
-                        },
-                        color = if (hasUpdate) Gold else Cyan,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    if (!hasUpdate) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("GitHub", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+                if (hasUpdate) {
+                    Button(
+                        onClick = onInstallOrDownload,
+                        enabled = downloadProgress == null,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(40.dp)
+                    ) {
+                        Text(
+                            text = when {
+                                downloadProgress != null -> "Скачивание ${downloadProgress}%…"
+                                downloadedApk != null -> "Установить обновление"
+                                else -> "Обновить сейчас"
+                            },
+                            fontWeight = FontWeight.ExtraBold,
+                            fontSize = 13.sp
+                        )
+                    }
                 }
                 downloadProgress?.let { pct ->
-                    Spacer(Modifier.height(6.dp))
                     LinearProgressIndicator(
                         progress = { pct / 100f },
-                        modifier = Modifier.fillMaxWidth().height(3.dp).clip(CircleShape),
-                        color = Cyan,
-                        trackColor = Color.White.copy(alpha = 0.1f)
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                        color = Gold,
+                        trackColor = Color.White.copy(alpha = 0.12f)
                     )
                 }
             }
@@ -902,7 +918,10 @@ private fun UpdateSettingsSheet(
 }
 
 @Composable
-private fun CameraScreen(onAskGemini: (String) -> Unit) {
+private fun CameraScreen(
+    geminiEndpoint: String,
+    onAskGemini: (String) -> Unit
+) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     var granted by remember {
@@ -924,6 +943,10 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
     }
     var detectionFrame by remember { mutableStateOf(DetectionFrame(emptyList(), 0, 0)) }
     var cameraRef by remember { mutableStateOf<Camera?>(null) }
+    var previewViewRef by remember { mutableStateOf<PreviewView?>(null) }
+    val visionScope = rememberCoroutineScope()
+    var visionBusy by remember { mutableStateOf(false) }
+    var visionAnswer by remember { mutableStateOf<String?>(null) }
 
     val detector = remember { OnDeviceObjectDetector() }
     val executor = remember { Executors.newSingleThreadExecutor() }
@@ -976,7 +999,7 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
                     factory = { ctx ->
-                        val previewView = PreviewView(ctx)
+                        val previewView = PreviewView(ctx).also { previewViewRef = it }
                         val future = ProcessCameraProvider.getInstance(ctx)
                         future.addListener({
                             val provider = future.get()
@@ -1028,13 +1051,31 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                     if (detectEnabled && detectionFrame.imageWidth > 0 && detectionFrame.imageHeight > 0) {
                         val sx = size.width / detectionFrame.imageWidth.toFloat()
                         val sy = size.height / detectionFrame.imageHeight.toFloat()
+                        val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(215, 12, 18, 28) }
+                        val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                            color = android.graphics.Color.rgb(255, 193, 69)
+                            textSize = 34f
+                            isFakeBoldText = true
+                        }
                         detectionFrame.items.forEach { item ->
+                            val left = item.left * sx
+                            val top = item.top * sy
+                            val right = item.right * sx
+                            val bottom = item.bottom * sy
                             drawRect(
                                 color = Gold,
-                                topLeft = Offset(item.left * sx, item.top * sy),
-                                size = Size((item.right - item.left) * sx, (item.bottom - item.top) * sy),
-                                style = Stroke(width = 3f)
+                                topLeft = Offset(left, top),
+                                size = Size((right - left).coerceAtLeast(4f), (bottom - top).coerceAtLeast(4f)),
+                                style = Stroke(width = 4f)
                             )
+                            val pct = (item.confidence * 100).toInt()
+                            val labelText = if (pct > 0) "${item.label} $pct%" else item.label
+                            val tw = textPaint.measureText(labelText)
+                            val pillTop = (top - 48f).coerceAtLeast(8f)
+                            drawContext.canvas.nativeCanvas.drawRoundRect(
+                                left, pillTop, left + tw + 24f, pillTop + 44f, 12f, 12f, bgPaint
+                            )
+                            drawContext.canvas.nativeCanvas.drawText(labelText, left + 12f, pillTop + 32f, textPaint)
                         }
                     }
                 }
@@ -1070,28 +1111,75 @@ private fun CameraScreen(onAskGemini: (String) -> Unit) {
                         label = { Text("Сетка", fontSize = 11.sp) }
                     )
                     Spacer(Modifier.weight(1f))
-                    TextButton(onClick = {
-                        val summary = if (detectionFrame.items.isEmpty()) {
-                            "Опиши порядок проверки объекта на строительном участке."
-                        } else {
-                            val labels = detectionFrame.items.joinToString { "${it.label} (${(it.confidence * 100).toInt()}%)" }
-                            "Камера обнаружила: $labels. Подскажи, на что обратить внимание при работе."
-                        }
-                        onAskGemini(summary)
-                    }) {
-                        Text("AI", color = Gold, fontWeight = FontWeight.Bold)
+                    Button(
+                        enabled = !visionBusy,
+                        onClick = {
+                            val bmp = previewViewRef?.bitmap
+                            if (bmp == null) {
+                                visionAnswer = "Кадр камеры ещё не готов. Попробуй через секунду."
+                            } else {
+                                visionBusy = true
+                                visionAnswer = null
+                                visionScope.launch {
+                                    visionAnswer = try {
+                                        val maxDim = 960
+                                        val scale = minOf(maxDim.toFloat() / bmp.width, maxDim.toFloat() / bmp.height, 1f)
+                                        val scaled = if (scale < 1f) {
+                                            Bitmap.createScaledBitmap(bmp, (bmp.width * scale).toInt(), (bmp.height * scale).toInt(), true)
+                                        } else bmp
+                                        val out = ByteArrayOutputStream()
+                                        scaled.compress(Bitmap.CompressFormat.JPEG, 78, out)
+                                        val b64 = Base64.encodeToString(out.toByteArray(), Base64.NO_WRAP)
+                                        GeminiGateway.askWithImage(
+                                            endpoint = geminiEndpoint,
+                                            prompt = "Что точно на этом фото (бренд, модель, деталь, узел авто или код ошибки на экране)? Ответь кратко по-русски и подскажи, что проверить первым делом.",
+                                            imageBase64 = b64
+                                        )
+                                    } catch (e: Exception) {
+                                        "Не удалось распознать через AI: ${e.message}"
+                                    } finally {
+                                        visionBusy = false
+                                    }
+                                }
+                            }
+                        },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Text(if (visionBusy) "…" else "Что это?", fontSize = 11.sp, fontWeight = FontWeight.ExtraBold)
                     }
                 }
             }
 
+            visionAnswer?.let { resp ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = CardGlass),
+                    border = BorderStroke(1.dp, Gold.copy(alpha = 0.55f)),
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text("Ответ Gemini Vision", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(resp, color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
+                        Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
+                            TextButton(onClick = { copyToClipboard(context, "USTAKA AI Camera", resp) }) {
+                                Text("Копировать", color = Cyan, fontSize = 11.sp)
+                            }
+                            TextButton(onClick = { visionAnswer = null }) {
+                                Text("Закрыть", color = TextMuted, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
             val statusText = when {
                 !detectEnabled -> "Анализ поставлен на паузу."
-                detectionFrame.items.isEmpty() -> "Объекты не найдены — наведи камеру на хорошо освещённый предмет."
-                else -> "Найдено: " + detectionFrame.items.joinToString(" · ") {
+                detectionFrame.items.isEmpty() -> "Наведи на предмет и нажми «Что это?» для точного ответа Gemini Vision."
+                else -> "ML Kit: " + detectionFrame.items.joinToString(" · ") {
                     "${it.label} ${(it.confidence * 100).toInt()}%"
                 }
             }
-            Text(statusText, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(14.dp))
+            Text(statusText, color = TextMuted, fontSize = 12.sp, modifier = Modifier.padding(12.dp))
         }
     }
 }

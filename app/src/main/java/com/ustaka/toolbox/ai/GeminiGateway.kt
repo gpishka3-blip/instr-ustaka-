@@ -16,13 +16,16 @@ object GeminiGateway {
         .readTimeout(60, TimeUnit.SECONDS)
         .build()
 
+    fun sanitizeUrl(url: String): String =
+        url.trim().substringBefore("](").trimEnd(']', ')', '/')
+
     fun isValidHttpsUrl(url: String): Boolean {
-        val trimmed = url.trim()
+        val trimmed = sanitizeUrl(url)
         return trimmed.startsWith("https://") && trimmed.length > 10
     }
 
     suspend fun checkHealth(endpoint: String): String = withContext(Dispatchers.IO) {
-        val cleanEndpoint = endpoint.trim().substringBefore("](").trimEnd(']', ')', '/')
+        val cleanEndpoint = sanitizeUrl(endpoint)
         require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес Cloudflare Worker" }
         val request = Request.Builder()
             .url(cleanEndpoint)
@@ -45,12 +48,25 @@ object GeminiGateway {
         }
     }
 
-    suspend fun ask(endpoint: String, prompt: String): String = withContext(Dispatchers.IO) {
-        val cleanEndpoint = endpoint.trim().substringBefore("](").trimEnd(']', ')', '/')
+    suspend fun ask(endpoint: String, prompt: String): String =
+        askWithImage(endpoint = endpoint, prompt = prompt, imageBase64 = null)
+
+    suspend fun askWithImage(
+        endpoint: String,
+        prompt: String,
+        imageBase64: String?,
+        imageMimeType: String = "image/jpeg"
+    ): String = withContext(Dispatchers.IO) {
+        val cleanEndpoint = sanitizeUrl(endpoint)
         require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес защищённого сервера" }
-        val body = JSONObject()
+        val payload = JSONObject()
             .put("prompt", prompt.trim())
             .put("app", "USTAKA_TOOLBOX")
+        if (!imageBase64.isNullOrBlank()) {
+            payload.put("imageBase64", imageBase64)
+            payload.put("imageMimeType", imageMimeType)
+        }
+        val body = payload
             .toString()
             .toRequestBody("application/json; charset=utf-8".toMediaType())
 

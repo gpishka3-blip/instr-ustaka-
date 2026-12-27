@@ -10,6 +10,7 @@ export default {
         status: "ok",
         service: "ustaka-toolbox-gemini-proxy",
         model,
+        vision: true,
         configured: Boolean(env.GEMINI_API_KEY)
       });
     }
@@ -36,11 +37,32 @@ export default {
     }
 
     const prompt = String(payload.prompt || "").trim();
-    if (!prompt) {
-      return json({ error: "Prompt is empty" }, 400);
+    const imageBase64 = typeof payload.imageBase64 === "string" ? payload.imageBase64.trim() : "";
+    const imageMimeType = typeof payload.imageMimeType === "string" ? payload.imageMimeType.trim() : "image/jpeg";
+
+    if (!prompt && !imageBase64) {
+      return json({ error: "Prompt and image are empty" }, 400);
     }
     if (prompt.length > 8000) {
       return json({ error: "Prompt too long (max 8000 chars)" }, 413);
+    }
+    if (imageBase64.length > 6_000_000) {
+      return json({ error: "Image too large" }, 413);
+    }
+
+    const userParts = [];
+    if (prompt) {
+      userParts.push({ text: prompt });
+    } else {
+      userParts.push({ text: "Определи точно, что на фото (бренд, модель, деталь или код ошибки), кратко объясни причину и что проверить первым делом." });
+    }
+    if (imageBase64) {
+      userParts.push({
+        inlineData: {
+          mimeType: imageMimeType,
+          data: imageBase64
+        }
+      });
     }
 
     const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
@@ -51,10 +73,10 @@ export default {
       body: JSON.stringify({
         systemInstruction: {
           parts: [{
-            text: "Ты практический технический помощник мастера в приложении USTAKA TOOLBOX (Узбекистан). Отвечай кратко, по шагам, на русском языке: 1) вероятные причины, 2) что проверить первым делом, 3) как починить, 4) правила безопасности. Учитывай особенности узбекских авто (UzAuto/Chevrolet, ГБО метан/пропан), бытовой техники (Artel, Shivaki, LG, Samsung, Bosch), двухконтурных котлов и бойлеров."
+            text: "Ты практический технический помощник мастера в приложении USTAKA TOOLBOX (Узбекистан). Отвечай кратко, по шагам, на русском языке: 1) что это / вероятные причины, 2) что проверить первым делом, 3) как починить, 4) правила безопасности. Учитывай особенности узбекских авто (UzAuto/Chevrolet, ГБО метан/пропан), бытовой техники (Artel, Shivaki, LG, Samsung, Bosch), двухконтурных котлов, бойлеров, холодильников и кондиционеров."
           }]
         },
-        contents: [{ role: "user", parts: [{ text: prompt }] }]
+        contents: [{ role: "user", parts: userParts }]
       })
     });
 
