@@ -189,6 +189,39 @@ private fun UstakaApp() {
         }
     }
 
+    val installOrDownload: () -> Unit = {
+        val apk = downloadedApk
+        val upd = availableUpdate
+        if (apk != null) {
+            UpdateManager.installApk(context, apk)
+        } else if (upd != null) {
+            scope.launch {
+                UpdateManager.downloadApk(context, upd, prefs.githubToken).collect { state ->
+                    when (state) {
+                        is DownloadState.Progress -> downloadProgress = state.percent
+                        is DownloadState.Completed -> {
+                            downloadProgress = null
+                            downloadedApk = state.file
+                            shaVerified = state.shaVerified
+                            updateMessage = if (state.shaVerified == true) {
+                                "SHA-256 подтверждён. Готово к установке."
+                            } else {
+                                "APK скачан. Нажми «Установить»."
+                            }
+                            UpdateManager.installApk(context, state.file)
+                        }
+                        is DownloadState.Error -> {
+                            downloadProgress = null
+                            updateMessage = state.message
+                        }
+                    }
+                }
+            }
+        } else {
+            runUpdateCheck()
+        }
+    }
+
     LaunchedEffect(activeRepo) {
         if (prefs.autoUpdateEnabled && UpdateManager.isRepositoryConfigured(activeRepo)) {
             runUpdateCheck()
@@ -252,38 +285,7 @@ private fun UstakaApp() {
                                 measureInitialTab = tab
                                 navigateTo(Page.MEASURE)
                             },
-                            onInstallOrDownload = {
-                                val apk = downloadedApk
-                                val upd = availableUpdate
-                                if (apk != null) {
-                                    UpdateManager.installApk(context, apk)
-                                } else if (upd != null) {
-                                    scope.launch {
-                                        UpdateManager.downloadApk(context, upd, prefs.githubToken).collect { state ->
-                                            when (state) {
-                                                is DownloadState.Progress -> downloadProgress = state.percent
-                                                is DownloadState.Completed -> {
-                                                    downloadProgress = null
-                                                    downloadedApk = state.file
-                                                    shaVerified = state.shaVerified
-                                                    updateMessage = if (state.shaVerified == true) {
-                                                        "SHA-256 подтверждён. Готово к установке."
-                                                    } else {
-                                                        "APK скачан. Нажми «Установить»."
-                                                    }
-                                                    UpdateManager.installApk(context, state.file)
-                                                }
-                                                is DownloadState.Error -> {
-                                                    downloadProgress = null
-                                                    updateMessage = state.message
-                                                }
-                                            }
-                                        }
-                                    }
-                                } else {
-                                    runUpdateCheck()
-                                }
-                            }
+                            onInstallOrDownload = { showUpdateSheet = true }
                         )
                         Page.CAMERA -> CameraScreen(
                             geminiEndpoint = prefs.geminiEndpoint,
@@ -351,7 +353,10 @@ private fun UstakaApp() {
                 checking = checkingUpdate,
                 statusMessage = updateMessage,
                 availableUpdate = availableUpdate,
+                downloadProgress = downloadProgress,
+                downloadedApk = downloadedApk,
                 shaVerified = shaVerified,
+                onInstallOrDownload = installOrDownload,
                 onDismiss = { showUpdateSheet = false },
                 onSaveAndCheck = { repo, token, auto ->
                     scope.launch {
@@ -569,29 +574,15 @@ private fun HomeScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    if (!hasUpdate) {
-                        Spacer(Modifier.width(8.dp))
-                        Text("GitHub", color = Cyan, fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                    }
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        if (hasUpdate) "Настройки →" else "GitHub",
+                        color = if (hasUpdate) Gold else Cyan,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
-                if (hasUpdate) {
-                    Button(
-                        onClick = onInstallOrDownload,
-                        enabled = downloadProgress == null,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth().height(40.dp)
-                    ) {
-                        Text(
-                            text = when {
-                                downloadProgress != null -> "Скачивание ${downloadProgress}%…"
-                                downloadedApk != null -> "Установить обновление"
-                                else -> "Обновить сейчас"
-                            },
-                            fontWeight = FontWeight.ExtraBold,
-                            fontSize = 13.sp
-                        )
-                    }
-                }
+
                 downloadProgress?.let { pct ->
                     LinearProgressIndicator(
                         progress = { pct / 100f },
@@ -822,7 +813,10 @@ private fun UpdateSettingsSheet(
     checking: Boolean,
     statusMessage: String,
     availableUpdate: AppUpdate?,
+    downloadProgress: Int?,
+    downloadedApk: File?,
     shaVerified: Boolean?,
+    onInstallOrDownload: () -> Unit,
     onDismiss: () -> Unit,
     onSaveAndCheck: (repo: String, token: String, auto: Boolean) -> Unit
 ) {
@@ -832,6 +826,7 @@ private fun UpdateSettingsSheet(
     var repoDraft by remember(prefs.githubRepository) { mutableStateOf(prefs.githubRepository.ifBlank { activeRepo }) }
     var tokenDraft by remember(prefs.githubToken) { mutableStateOf(prefs.githubToken) }
     var autoDraft by remember(prefs.autoUpdateEnabled) { mutableStateOf(prefs.autoUpdateEnabled) }
+    var showRepoSettings by remember { mutableStateOf(false) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -856,23 +851,67 @@ private fun UpdateSettingsSheet(
                 }
             }
 
-            OutlinedTextField(
-                value = repoDraft,
-                onValueChange = { repoDraft = it },
-                label = { Text("GitHub repo (owner/name)") },
-                placeholder = { Text("gpishka3-blip/instr-ustaka-") },
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
-            OutlinedTextField(
-                value = tokenDraft,
-                onValueChange = { tokenDraft = it },
-                label = { Text("Fine-Grained токен (приватный репо)") },
-                placeholder = { Text("github_pat_... (Contents: Read-only)") },
-                visualTransformation = PasswordVisualTransformation(),
-                singleLine = true,
-                modifier = Modifier.fillMaxWidth()
-            )
+            if (availableUpdate != null || downloadedApk != null) {
+                Button(
+                    onClick = onInstallOrDownload,
+                    enabled = downloadProgress == null,
+                    shape = RoundedCornerShape(14.dp),
+                    modifier = Modifier.fillMaxWidth().height(48.dp)
+                ) {
+                    Text(
+                        text = when {
+                            downloadProgress != null -> "Скачивание ${downloadProgress}%…"
+                            downloadedApk != null -> "Установить обновление"
+                            else -> "Обновить сейчас (${availableUpdate?.version.orEmpty()})"
+                        },
+                        fontWeight = FontWeight.ExtraBold,
+                        fontSize = 14.sp
+                    )
+                }
+                downloadProgress?.let { pct ->
+                    LinearProgressIndicator(
+                        progress = { pct / 100f },
+                        modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
+                        color = Gold,
+                        trackColor = Color.White.copy(alpha = 0.12f)
+                    )
+                }
+            }
+
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    text = if (tokenDraft.isNotBlank()) "GitHub настроен и скрыт" else "Репозиторий по умолчанию вшит",
+                    color = Emerald,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                TextButton(onClick = { showRepoSettings = !showRepoSettings }) {
+                    Text(if (showRepoSettings) "Скрыть" else "Репозиторий / токен", color = TextMuted, fontSize = 11.sp)
+                }
+            }
+            if (showRepoSettings) {
+                OutlinedTextField(
+                    value = repoDraft,
+                    onValueChange = { repoDraft = it },
+                    label = { Text("GitHub repo (owner/name)") },
+                    placeholder = { Text("gpishka3-blip/instr-ustaka-") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                OutlinedTextField(
+                    value = tokenDraft,
+                    onValueChange = { tokenDraft = it },
+                    label = { Text("Fine-Grained токен (приватный репо)") },
+                    placeholder = { Text("github_pat_... (Contents: Read-only)") },
+                    visualTransformation = PasswordVisualTransformation(),
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
