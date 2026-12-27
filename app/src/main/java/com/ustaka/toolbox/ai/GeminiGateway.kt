@@ -29,7 +29,7 @@ object GeminiGateway {
         require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес Cloudflare Worker" }
         val request = Request.Builder()
             .url(cleanEndpoint)
-            .header("User-Agent", "USTAKA-TOOLBOX/Android")
+            .header("User-Agent", "INSTRO-PRO/Android")
             .get()
             .build()
         client.newCall(request).execute().use { response ->
@@ -48,20 +48,22 @@ object GeminiGateway {
         }
     }
 
-    suspend fun ask(endpoint: String, prompt: String): String =
-        askWithImage(endpoint = endpoint, prompt = prompt, imageBase64 = null)
+    suspend fun ask(endpoint: String, prompt: String, lang: String = "ru"): String =
+        askWithImage(endpoint = endpoint, prompt = prompt, imageBase64 = null, lang = lang)
 
     suspend fun askWithImage(
         endpoint: String,
         prompt: String,
         imageBase64: String?,
-        imageMimeType: String = "image/jpeg"
+        imageMimeType: String = "image/jpeg",
+        lang: String = "ru"
     ): String = withContext(Dispatchers.IO) {
         val cleanEndpoint = sanitizeUrl(endpoint)
         require(isValidHttpsUrl(cleanEndpoint)) { "Используй HTTPS-адрес защищённого сервера" }
         val payload = JSONObject()
             .put("prompt", prompt.trim())
-            .put("app", "USTAKA_TOOLBOX")
+            .put("app", "INSTRO_PRO")
+            .put("lang", lang)
         if (!imageBase64.isNullOrBlank()) {
             payload.put("imageBase64", imageBase64)
             payload.put("imageMimeType", imageMimeType)
@@ -72,7 +74,7 @@ object GeminiGateway {
 
         val request = Request.Builder()
             .url(cleanEndpoint)
-            .header("User-Agent", "USTAKA-TOOLBOX/Android")
+            .header("User-Agent", "INSTRO-PRO/Android")
             .post(body)
             .build()
 

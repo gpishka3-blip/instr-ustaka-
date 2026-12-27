@@ -8,7 +8,7 @@ export default {
     if (request.method === "GET") {
       return json({
         status: "ok",
-        service: "ustaka-toolbox-gemini-proxy",
+        service: "instro-pro-gemini-proxy",
         model,
         vision: true,
         configured: Boolean(env.GEMINI_API_KEY)
@@ -37,6 +37,7 @@ export default {
     }
 
     const prompt = String(payload.prompt || "").trim();
+    const lang = payload.lang === "uz" ? "uz" : "ru";
     const imageBase64 = typeof payload.imageBase64 === "string" ? payload.imageBase64.trim() : "";
     const imageMimeType = typeof payload.imageMimeType === "string" ? payload.imageMimeType.trim() : "image/jpeg";
 
@@ -54,7 +55,11 @@ export default {
     if (prompt) {
       userParts.push({ text: prompt });
     } else {
-      userParts.push({ text: "Определи точно, что на фото (бренд, модель, деталь или код ошибки), кратко объясни причину и что проверить первым делом." });
+      userParts.push({
+        text: lang === "uz"
+          ? "Rasmdagi obyekt, brend, model, detal yoki xato kodini aniq aniqlang, qisqa sababini va birinçi tekşiriladigan joyini yozing."
+          : "Определи точно, что на фото (бренд, модель, деталь или код ошибки), кратко объясни причину и что проверить первым делом."
+      });
     }
     if (imageBase64) {
       userParts.push({
@@ -65,17 +70,17 @@ export default {
       });
     }
 
+    const systemText = lang === "uz"
+      ? "Siz Instro PRO ilovasidagi usta uçun amaliy texnik maslahatçisiz (Özbekiston). Faqat yangi takomillaştirilgan özbek lotin alifbosida javob bering: Gʻ/gʻ örniga Ğ/ğ, Oʻ/oʻ örniga Ö/ö, Sh/sh örniga Ş/ş, Ch/ch örniga Ç/ç işlating! Qisqa va bosqiçma-bosqiç yozing: 1) bu nima / ehtimoliy sabablar, 2) birinçi tekşiriş, 3) ta’mirlaş, 4) xavfsizlik qoidalari. UzAuto/Chevrolet (metan/propan GBO), Artel, Shivaki, LG, Samsung, Bosch, qozon, boyler, muzlatgiç va konditsionerlar xususiyatlarini hisobga oling."
+      : "Ты практический технический помощник мастера в приложении Instro PRO (Узбекистан). Отвечай кратко, по шагам, на русском языке: 1) что это / вероятные причины, 2) что проверить первым делом, 3) как починить, 4) правила безопасности. Учитывай особенности узбекских авто (UzAuto/Chevrolet, ГБО метан/пропан), бытовой техники (Artel, Shivaki, LG, Samsung, Bosch), двухконтурных котлов, бойлеров, холодильников и кондиционеров.";
+
     const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`;
 
     const upstream = await fetch(apiUrl, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        systemInstruction: {
-          parts: [{
-            text: "Ты практический технический помощник мастера в приложении USTAKA TOOLBOX (Узбекистан). Отвечай кратко, по шагам, на русском языке: 1) что это / вероятные причины, 2) что проверить первым делом, 3) как починить, 4) правила безопасности. Учитывай особенности узбекских авто (UzAuto/Chevrolet, ГБО метан/пропан), бытовой техники (Artel, Shivaki, LG, Samsung, Bosch), двухконтурных котлов, бойлеров, холодильников и кондиционеров."
-          }]
-        },
+        systemInstruction: { parts: [{ text: systemText }] },
         contents: [{ role: "user", parts: userParts }]
       })
     });
@@ -85,8 +90,8 @@ export default {
       return json({ error: data.error?.message || `Gemini HTTP ${upstream.status}` }, upstream.status);
     }
 
-    const answer = data?.candidates?.[0]?.content?.parts?.[0]?.text || "Пустой ответ от модели.";
-    return json({ answer, model });
+    const answer = data?.candidates?.[0]?.content?.parts?.[0]?.text || (lang === "uz" ? "Modeldan böş javob keldi." : "Пустой ответ от модели.");
+    return json({ answer, model, lang });
   }
 };
 

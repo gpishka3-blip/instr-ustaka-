@@ -29,6 +29,7 @@ data class AppPrefs(
     val autoUpdateEnabled: Boolean = true,
     val lastUpdateCheckMs: Long = 0L,
     val geminiEndpoint: String = BuildConfig.GEMINI_ENDPOINT,
+    val language: String = "ru",
     val levelOffsetPitchDeg: Double = 0.0,
     val levelOffsetRollDeg: Double = 0.0,
     val history: List<HistoryEntry> = emptyList()
@@ -40,6 +41,7 @@ object AppPreferencesStore {
     private val KEY_AUTO_UPDATE = booleanPreferencesKey("auto_update_enabled")
     private val KEY_LAST_CHECK = longPreferencesKey("last_update_check_ms")
     private val KEY_GEMINI_ENDPOINT = stringPreferencesKey("gemini_endpoint")
+    private val KEY_LANGUAGE = stringPreferencesKey("app_language")
     private val KEY_LEVEL_PITCH = doublePreferencesKey("level_offset_pitch")
     private val KEY_LEVEL_ROLL = doublePreferencesKey("level_offset_roll")
     private val KEY_HISTORY = stringPreferencesKey("history_json")
@@ -52,6 +54,7 @@ object AppPreferencesStore {
             autoUpdateEnabled = prefs[KEY_AUTO_UPDATE] ?: true,
             lastUpdateCheckMs = prefs[KEY_LAST_CHECK] ?: 0L,
             geminiEndpoint = prefs[KEY_GEMINI_ENDPOINT]?.takeIf { it.isNotBlank() } ?: BuildConfig.GEMINI_ENDPOINT,
+            language = prefs[KEY_LANGUAGE] ?: "ru",
             levelOffsetPitchDeg = prefs[KEY_LEVEL_PITCH] ?: 0.0,
             levelOffsetRollDeg = prefs[KEY_LEVEL_ROLL] ?: 0.0,
             history = decodeHistory(prefs[KEY_HISTORY].orEmpty())
@@ -74,6 +77,10 @@ object AppPreferencesStore {
 
     suspend fun setLastUpdateCheckMs(context: Context, timestampMs: Long) {
         context.dataStore.edit { it[KEY_LAST_CHECK] = timestampMs }
+    }
+
+    suspend fun setLanguage(context: Context, langCode: String) {
+        context.dataStore.edit { it[KEY_LANGUAGE] = if (langCode == "uz") "uz" else "ru" }
     }
 
     suspend fun setGeminiEndpoint(context: Context, endpoint: String) {

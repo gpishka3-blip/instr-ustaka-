@@ -96,7 +96,10 @@ import com.ustaka.toolbox.domain.WasherCatalog
 import com.ustaka.toolbox.domain.AirConditionerCatalog
 import com.ustaka.toolbox.domain.FridgeCatalog
 import com.ustaka.toolbox.domain.WaterHeaterCatalog
+import com.ustaka.toolbox.ui.AppLang
+import com.ustaka.toolbox.ui.AppStrings
 import com.ustaka.toolbox.ui.EstimateTab
+import com.ustaka.toolbox.ui.UiStrings
 import com.ustaka.toolbox.ui.SmartRulerAndArTab
 import com.ustaka.toolbox.ui.UzAutoHubSection
 import com.ustaka.toolbox.domain.WasherBrand
@@ -165,6 +168,13 @@ private fun UstakaApp() {
     var shaVerified by remember { mutableStateOf<Boolean?>(null) }
 
     val activeRepo = UpdateManager.resolveRepository(prefs.githubRepository)
+    val appLang = AppLang.fromCode(prefs.language)
+    val s = AppStrings.get(appLang)
+    val toggleLanguage: () -> Unit = {
+        val next = if (appLang == AppLang.RU) AppLang.UZ else AppLang.RU
+        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        scope.launch { AppPreferencesStore.setLanguage(context, next.code) }
+    }
 
     fun runUpdateCheck() {
         checkingUpdate = true
@@ -260,6 +270,7 @@ private fun UstakaApp() {
             bottomBar = {
                 FloatingNavBar(
                     current = page,
+                    strings = s,
                     onSelect = navigateTo
                 )
             }
@@ -269,6 +280,9 @@ private fun UstakaApp() {
                     when (current) {
                         Page.HOME -> HomeScreen(
                             prefs = prefs,
+                            strings = s,
+                            lang = appLang,
+                            onToggleLang = toggleLanguage,
                             activeRepo = activeRepo,
                             checkingUpdate = checkingUpdate,
                             updateMessage = updateMessage,
@@ -289,6 +303,8 @@ private fun UstakaApp() {
                         )
                         Page.CAMERA -> CameraScreen(
                             geminiEndpoint = prefs.geminiEndpoint,
+                            strings = s,
+                            lang = appLang,
                             onAskGemini = { hint ->
                                 aiDraftPrompt = hint
                                 navigateTo(Page.AI)
@@ -296,6 +312,7 @@ private fun UstakaApp() {
                         )
                         Page.MEASURE -> MeasureScreen(
                             initialTab = measureInitialTab,
+                            strings = s,
                             prefs = prefs,
                             onSave = { saveHistory("Замеры", it) },
                             onSaveCalibration = { pitch, roll ->
@@ -304,6 +321,7 @@ private fun UstakaApp() {
                         )
                         Page.CALCULATORS -> CalculatorsScreen(
                             initialTab = calculatorInitialTab,
+                            strings = s,
                             onSave = { cat, text -> saveHistory(cat, text) },
                             onAskGemini = { prompt ->
                                 aiDraftPrompt = prompt
@@ -312,6 +330,8 @@ private fun UstakaApp() {
                         )
                         Page.AI -> AiScreen(
                             prefs = prefs,
+                            strings = s,
+                            lang = appLang,
                             initialPrompt = aiDraftPrompt,
                             onConsumePrompt = { aiDraftPrompt = "" },
                             onSaveEndpoint = { url -> scope.launch { AppPreferencesStore.setGeminiEndpoint(context, url) } }
@@ -349,6 +369,7 @@ private fun UstakaApp() {
         if (showUpdateSheet) {
             UpdateSettingsSheet(
                 prefs = prefs,
+                strings = s,
                 activeRepo = activeRepo,
                 checking = checkingUpdate,
                 statusMessage = updateMessage,
@@ -375,6 +396,7 @@ private fun UstakaApp() {
 @Composable
 private fun FloatingNavBar(
     current: Page,
+    strings: UiStrings,
     onSelect: (Page) -> Unit
 ) {
     val navItems = listOf(
@@ -476,6 +498,9 @@ private fun BrandTopBar(
 @Composable
 private fun HomeScreen(
     prefs: AppPrefs,
+    strings: UiStrings,
+    lang: AppLang,
+    onToggleLang: () -> Unit,
     activeRepo: String,
     checkingUpdate: Boolean,
     updateMessage: String,
@@ -502,14 +527,14 @@ private fun HomeScreen(
         ) {
             Image(
                 painter = painterResource(R.drawable.ic_3d_trades),
-                contentDescription = "USTAKA",
+                contentDescription = "INSTRO",
                 modifier = Modifier.size(38.dp).clip(RoundedCornerShape(10.dp)),
                 contentScale = ContentScale.Crop
             )
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Text("USTAKA", color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp, fontSize = 15.sp)
+                    Text(strings.appBrand, color = Color.White, fontWeight = FontWeight.ExtraBold, letterSpacing = 1.8.sp, fontSize = 15.sp)
                     Box(
                         Modifier
                             .clip(RoundedCornerShape(6.dp))
@@ -522,6 +547,33 @@ private fun HomeScreen(
                 }
                 Text("v${BuildConfig.VERSION_NAME} · ${activeRepo.substringAfter('/').ifBlank { "TOOLBOX" }}", color = TextMuted, fontSize = 10.sp)
             }
+            Surface(
+                color = CyanSoft,
+                shape = RoundedCornerShape(12.dp),
+                border = BorderStroke(1.dp, Cyan.copy(alpha = 0.5f)),
+                modifier = Modifier.height(34.dp).clickable { onToggleLang() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "RU",
+                        color = if (lang == AppLang.RU) Gold else TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = if (lang == AppLang.RU) FontWeight.ExtraBold else FontWeight.Medium
+                    )
+                    Text("|", color = TextMuted.copy(alpha = 0.5f), fontSize = 11.sp)
+                    Text(
+                        "ÖZ",
+                        color = if (lang == AppLang.UZ) Gold else TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = if (lang == AppLang.UZ) FontWeight.ExtraBold else FontWeight.Medium
+                    )
+                }
+            }
+            Spacer(Modifier.width(6.dp))
             Surface(
                 color = CardGlass,
                 shape = CircleShape,
@@ -566,7 +618,7 @@ private fun HomeScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        text = if (checkingUpdate) "Проверка обновлений GitHub…" else updateMessage,
+                        text = if (checkingUpdate) strings.otaChecking else updateMessage,
                         color = if (hasUpdate) Color.White else TextMuted,
                         fontSize = 12.sp,
                         fontWeight = if (hasUpdate) FontWeight.Bold else FontWeight.Normal,
@@ -576,7 +628,7 @@ private fun HomeScreen(
                     )
                     Spacer(Modifier.width(8.dp))
                     Text(
-                        if (hasUpdate) "Настройки →" else "GitHub",
+                        if (hasUpdate) strings.otaSettingsHint else strings.otaGithub,
                         color = if (hasUpdate) Gold else Cyan,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold
@@ -632,14 +684,14 @@ private fun HomeScreen(
                 }
                 Column {
                     Text(
-                        "Твоя премиум\nмастерская",
+                        strings.heroTitle,
                         color = Color.White,
                         fontSize = 23.sp,
                         lineHeight = 26.sp,
                         fontWeight = FontWeight.ExtraBold
                     )
                     Spacer(Modifier.height(4.dp))
-                    Text("Измеряй · Распознавай · Рассчитывай", color = TextMuted, fontSize = 11.sp)
+                    Text(strings.heroSubtitle, color = TextMuted, fontSize = 11.sp)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Button(
@@ -650,7 +702,7 @@ private fun HomeScreen(
                     ) {
                         Icon(Icons.Default.CameraAlt, null, modifier = Modifier.size(15.dp))
                         Spacer(Modifier.width(6.dp))
-                        Text("AI-сканер", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                        Text(strings.heroScannerBtn, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                     }
                     OutlinedButton(
                         onClick = { onOpenMeasureTab(1) },
@@ -659,7 +711,7 @@ private fun HomeScreen(
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier.height(34.dp)
                     ) {
-                        Text("Уровень 0°", color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                        Text(strings.heroLevelBtn, color = Gold, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -673,18 +725,18 @@ private fun HomeScreen(
                 .padding(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            QuickChip("Электрика", Icons.Default.Bolt, Gold) { onOpenCalculatorTab(1) }
-            QuickChip("Плитка", Icons.Default.GridView, Cyan) { onOpenCalculatorTab(0) }
-            QuickChip("Стиралки", Icons.Default.LocalLaundryService, Cyan) { onOpenCalculatorTab(2) }
-            QuickChip("Котлы", Icons.Default.LocalFireDepartment, Gold) { onOpenCalculatorTab(3) }
-            QuickChip("Бойлеры", Icons.Default.WaterDrop, Cyan) { onOpenCalculatorTab(4) }
-            QuickChip("Холодильн.", Icons.Default.Kitchen, Cyan) { onOpenCalculatorTab(5) }
-            QuickChip("Сплиты", Icons.Default.AcUnit, Cyan) { onOpenCalculatorTab(6) }
-            QuickChip("Смета/PDF", Icons.Default.ReceiptLong, Gold) { onOpenCalculatorTab(7) }
-            QuickChip("UzAuto", Icons.Default.DirectionsCar, Gold) { onOpen(Page.DEVICES) }
-            QuickChip("Угол 90°", Icons.Default.SquareFoot, Cyan) { onOpenCalculatorTab(8) }
-            QuickChip("Конвертер", Icons.Default.SwapHoriz, Emerald) { onOpenCalculatorTab(9) }
-            QuickChip("История (${prefs.history.size})", Icons.Default.History, TextMuted) { onOpen(Page.HISTORY) }
+            QuickChip(strings.chipElectric, Icons.Default.Bolt, Gold) { onOpenCalculatorTab(1) }
+            QuickChip(strings.chipTile, Icons.Default.GridView, Cyan) { onOpenCalculatorTab(0) }
+            QuickChip(strings.chipWasher, Icons.Default.LocalLaundryService, Cyan) { onOpenCalculatorTab(2) }
+            QuickChip(strings.chipBoiler, Icons.Default.LocalFireDepartment, Gold) { onOpenCalculatorTab(3) }
+            QuickChip(strings.chipWaterHeater, Icons.Default.WaterDrop, Cyan) { onOpenCalculatorTab(4) }
+            QuickChip(strings.chipFridge, Icons.Default.Kitchen, Cyan) { onOpenCalculatorTab(5) }
+            QuickChip(strings.chipAc, Icons.Default.AcUnit, Cyan) { onOpenCalculatorTab(6) }
+            QuickChip(strings.chipEstimate, Icons.Default.ReceiptLong, Gold) { onOpenCalculatorTab(7) }
+            QuickChip(strings.chipUzAuto, Icons.Default.DirectionsCar, Gold) { onOpen(Page.DEVICES) }
+            QuickChip(strings.chipAngle, Icons.Default.SquareFoot, Cyan) { onOpenCalculatorTab(8) }
+            QuickChip(strings.chipConverter, Icons.Default.SwapHoriz, Emerald) { onOpenCalculatorTab(9) }
+            QuickChip("${strings.chipHistory} (${prefs.history.size})", Icons.Default.History, TextMuted) { onOpen(Page.HISTORY) }
         }
 
         // Section Label
@@ -693,24 +745,24 @@ private fun HomeScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Text(
-                "ИНСТРУМЕНТЫ",
+                strings.sectionTools,
                 color = Color.White,
                 fontWeight = FontWeight.Bold,
                 fontSize = 12.sp,
                 letterSpacing = 1.6.sp,
                 modifier = Modifier.weight(1f)
             )
-            Text("6 модулей", color = TextMuted, fontSize = 11.sp)
+            Text(strings.modulesCount, color = TextMuted, fontSize = 11.sp)
         }
 
         // 2x3 Photorealistic 3D Tool Grid
         val tiles = listOf(
-            ToolTile("Замеры и уровень", "Комната · 0° · ARCore", R.drawable.ic_3d_measure, Cyan) { onOpen(Page.MEASURE) },
-            ToolTile("Умная камера AI", "ML Kit · фонарь · зум", R.drawable.ic_3d_camera, Cyan) { onOpen(Page.CAMERA) },
-            ToolTile("Расчёты и ремонт", "10 вкладок · PDF-смета", R.drawable.ic_3d_calc, Gold) { onOpenCalculatorTab(0) },
-            ToolTile("OBD-II / UzAuto", "GM 2009–2025 · ELM327", R.drawable.ic_3d_obd, Gold) { onOpen(Page.DEVICES) },
-            ToolTile("Gemini AI", "Эксперт по задачам", R.drawable.ic_3d_ai, Cyan) { onOpen(Page.AI) },
-            ToolTile("12 профессий", "Нормы и подсказки", R.drawable.ic_3d_trades, Emerald) { onOpen(Page.PROFESSIONS) }
+            ToolTile(strings.tileMeasure, strings.tileMeasureSub, R.drawable.ic_3d_measure, Cyan) { onOpen(Page.MEASURE) },
+            ToolTile(strings.tileCamera, strings.tileCameraSub, R.drawable.ic_3d_camera, Cyan) { onOpen(Page.CAMERA) },
+            ToolTile(strings.tileCalc, strings.tileCalcSub, R.drawable.ic_3d_calc, Gold) { onOpenCalculatorTab(0) },
+            ToolTile(strings.tileObd, strings.tileObdSub, R.drawable.ic_3d_obd, Gold) { onOpen(Page.DEVICES) },
+            ToolTile(strings.tileAi, strings.tileAiSub, R.drawable.ic_3d_ai, Cyan) { onOpen(Page.AI) },
+            ToolTile(strings.tileTrades, strings.tileTradesSub, R.drawable.ic_3d_trades, Emerald) { onOpen(Page.PROFESSIONS) }
         )
         Column(
             modifier = Modifier.padding(horizontal = 16.dp),
@@ -809,6 +861,7 @@ private fun QuickChip(label: String, icon: ImageVector, tint: Color, onClick: ()
 @Composable
 private fun UpdateSettingsSheet(
     prefs: AppPrefs,
+    strings: UiStrings,
     activeRepo: String,
     checking: Boolean,
     statusMessage: String,
@@ -840,7 +893,7 @@ private fun UpdateSettingsSheet(
                 .padding(horizontal = 20.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Text("Настройки и обновления", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+            Text(strings.settingsTitle, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
             Text(statusMessage, color = Cyan, fontSize = 12.sp)
             if (shaVerified == true) {
                 Text("Последний APK прошёл проверку SHA-256.", color = Emerald, fontSize = 11.sp)
@@ -860,9 +913,9 @@ private fun UpdateSettingsSheet(
                 ) {
                     Text(
                         text = when {
-                            downloadProgress != null -> "Скачивание ${downloadProgress}%…"
-                            downloadedApk != null -> "Установить обновление"
-                            else -> "Обновить сейчас (${availableUpdate?.version.orEmpty()})"
+                            downloadProgress != null -> "${strings.downloading} ${downloadProgress}%…"
+                            downloadedApk != null -> strings.installUpdate
+                            else -> "${strings.updateNow} (${availableUpdate?.version.orEmpty()})"
                         },
                         fontWeight = FontWeight.ExtraBold,
                         fontSize = 14.sp
@@ -884,13 +937,13 @@ private fun UpdateSettingsSheet(
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = if (tokenDraft.isNotBlank()) "GitHub настроен и скрыт" else "Репозиторий по умолчанию вшит",
+                    text = if (tokenDraft.isNotBlank()) strings.repoHiddenOk else strings.repoDefaultBaked,
                     color = Emerald,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 TextButton(onClick = { showRepoSettings = !showRepoSettings }) {
-                    Text(if (showRepoSettings) "Скрыть" else "Репозиторий / токен", color = TextMuted, fontSize = 11.sp)
+                    Text(if (showRepoSettings) strings.repoToggleHide else strings.repoToggleShow, color = TextMuted, fontSize = 11.sp)
                 }
             }
             if (showRepoSettings) {
@@ -915,8 +968,8 @@ private fun UpdateSettingsSheet(
 
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.fillMaxWidth()) {
                 Column(Modifier.weight(1f)) {
-                    Text("Фоновая автопроверка (12 ч)", color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
-                    Text("Уведомит при появлении нового релиза", color = TextMuted, fontSize = 11.sp)
+                    Text(strings.autoCheck12h, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                    Text(strings.autoCheckSub, color = TextMuted, fontSize = 11.sp)
                 }
                 Switch(
                     checked = autoDraft,
@@ -959,6 +1012,8 @@ private fun UpdateSettingsSheet(
 @Composable
 private fun CameraScreen(
     geminiEndpoint: String,
+    strings: UiStrings,
+    lang: AppLang,
     onAskGemini: (String) -> Unit
 ) {
     val context = LocalContext.current
@@ -1005,7 +1060,7 @@ private fun CameraScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        BrandTopBar("Умная камера AI", "CameraX + ML Kit распознавание объектов")
+        BrandTopBar(strings.cameraTitle, strings.cameraSub)
         if (!granted) {
             Column(
                 Modifier.fillMaxSize().padding(28.dp),
@@ -1136,12 +1191,12 @@ private fun CameraScreen(
                         FilterChip(
                             selected = detectEnabled,
                             onClick = { detectEnabled = !detectEnabled },
-                            label = { Text(if (detectEnabled) "Рамка ВКЛ" else "Рамка ВЫКЛ", fontSize = 11.sp, maxLines = 1) }
+                            label = { Text(if (detectEnabled) strings.camFrameOn else strings.camFrameOff, fontSize = 11.sp, maxLines = 1) }
                         )
                         FilterChip(
                             selected = torchOn,
                             onClick = { torchOn = !torchOn },
-                            label = { Text("Фонарь", fontSize = 11.sp, maxLines = 1) }
+                            label = { Text(strings.camTorch, fontSize = 11.sp, maxLines = 1) }
                         )
                         FilterChip(
                             selected = zoom2x,
@@ -1151,7 +1206,7 @@ private fun CameraScreen(
                         FilterChip(
                             selected = gridOn,
                             onClick = { gridOn = !gridOn },
-                            label = { Text("Сетка", fontSize = 11.sp, maxLines = 1) }
+                            label = { Text(strings.camGrid, fontSize = 11.sp, maxLines = 1) }
                         )
                     }
                     Button(
@@ -1176,7 +1231,8 @@ private fun CameraScreen(
                                         GeminiGateway.askWithImage(
                                             endpoint = geminiEndpoint,
                                             prompt = "Что точно на этом фото (название предмета, бренд, модель, деталь, узел авто или код ошибки на экране)? Ответь кратко и конкретно по-русски.",
-                                            imageBase64 = b64
+                                            imageBase64 = b64,
+                                            lang = lang.code
                                         )
                                     } catch (e: Exception) {
                                         "Не удалось распознать через AI: ${e.message}"
@@ -1192,11 +1248,11 @@ private fun CameraScreen(
                         if (visionBusy) {
                             CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = Obsidian)
                             Spacer(Modifier.width(8.dp))
-                            Text("Анализирую кадр…", fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                            Text(strings.camAnalyzing, fontSize = 13.sp, fontWeight = FontWeight.Bold)
                         } else {
                             Icon(Icons.Default.AutoAwesome, null, modifier = Modifier.size(17.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Распознать через AI (Что это?)", fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+                            Text(strings.camAiBtn, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
                         }
                     }
                 }
@@ -1209,14 +1265,14 @@ private fun CameraScreen(
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     Column(Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text("Ответ Gemini Vision", color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                        Text(strings.camVisionTitle, color = Gold, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                         Text(resp, color = Color.White, fontSize = 12.sp, lineHeight = 17.sp)
                         Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                            TextButton(onClick = { copyToClipboard(context, "USTAKA AI Camera", resp) }) {
-                                Text("Копировать", color = Cyan, fontSize = 11.sp)
+                            TextButton(onClick = { copyToClipboard(context, "Instro PRO Vision", resp) }) {
+                                Text(strings.camCopy, color = Cyan, fontSize = 11.sp)
                             }
                             TextButton(onClick = { visionAnswer = null }) {
-                                Text("Закрыть", color = TextMuted, fontSize = 11.sp)
+                                Text(strings.camClose, color = TextMuted, fontSize = 11.sp)
                             }
                         }
                     }
@@ -1237,15 +1293,16 @@ private fun CameraScreen(
 @Composable
 private fun MeasureScreen(
     initialTab: Int,
+    strings: UiStrings,
     prefs: AppPrefs,
     onSave: (String) -> Unit,
     onSaveCalibration: (Double, Double) -> Unit
 ) {
     var mode by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
-    val modes = listOf("Помещение", "Уровень", "Рулетка / AR")
+    val modes = listOf(strings.tabRoom, strings.tabLevel, strings.tabRuler)
 
     Column(Modifier.fillMaxSize()) {
-        BrandTopBar("Замеры и уровень", "Геометрия комнат · цифровой уровень · ARCore")
+        BrandTopBar(strings.measureTitle, strings.measureSub)
         PrimaryTabRow(selectedTabIndex = mode, containerColor = SurfaceDark, contentColor = Cyan) {
             modes.forEachIndexed { idx, label ->
                 Tab(selected = mode == idx, onClick = { mode = idx }, text = { Text(label, fontSize = 13.sp) })
@@ -1457,14 +1514,15 @@ private fun ArCoreStatusTab() {
 @Composable
 private fun CalculatorsScreen(
     initialTab: Int,
+    strings: UiStrings,
     onSave: (String, String) -> Unit,
     onAskGemini: (String) -> Unit
 ) {
     var tab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 9)) }
-    val tabs = listOf("Плитка/краска", "Электрика", "Стиралки", "Котлы", "Бойлеры", "Холодильн.", "Сплиты", "Смета/PDF", "Угол 90°", "Конвертер")
+    val tabs = strings.calcTabs
 
     Column(Modifier.fillMaxSize()) {
-        BrandTopBar("Инженерные расчёты", "Офлайн-формулы · поддержка запятой и точки")
+        BrandTopBar(strings.calcTitle, strings.calcSub)
         PrimaryScrollableTabRow(
             selectedTabIndex = tab,
             containerColor = SurfaceDark,
@@ -1523,7 +1581,7 @@ private fun CalculatorsScreen(
                     onSave = onSave,
                     onAskGemini = onAskGemini
                 )
-                7 -> EstimateTab(onSave)
+                7 -> EstimateTab(onSave, strings)
                 8 -> SquareAngleCalc(onSave)
                 9 -> ConverterTab(onSave)
             }
@@ -1967,6 +2025,8 @@ private fun ConverterTab(onSave: (String, String) -> Unit) {
 @Composable
 private fun AiScreen(
     prefs: AppPrefs,
+    strings: UiStrings,
+    lang: AppLang,
     initialPrompt: String,
     onConsumePrompt: () -> Unit,
     onSaveEndpoint: (String) -> Unit
@@ -1976,7 +2036,7 @@ private fun AiScreen(
 
     var endpoint by remember(prefs.geminiEndpoint) { mutableStateOf(prefs.geminiEndpoint) }
     var prompt by remember { mutableStateOf("") }
-    var answer by remember { mutableStateOf("Задай вопрос по ремонту, электрике, котлам, бойлерам или авто UzAuto / Chevrolet.") }
+    var answer by remember(lang) { mutableStateOf(strings.aiDefaultAnswer) }
     var busy by remember { mutableStateOf(false) }
     var showServerSettings by remember { mutableStateOf(false) }
 
@@ -1987,16 +2047,10 @@ private fun AiScreen(
         }
     }
 
-    val quickPrompts = listOf(
-        "Cobalt P0171 на метане",
-        "Onix 1.2T P0299 недодув",
-        "Artel кондиционер E6",
-        "Samsung холодильник 21E",
-        "Navien котёл ошибка 10"
-    )
+    val quickPrompts = strings.aiQuickPrompts
 
     Column(Modifier.fillMaxSize()) {
-        BrandTopBar("Gemini AI", "Технический эксперт · HTTPS-прокси")
+        BrandTopBar(strings.aiTitle, strings.aiSub)
         Column(
             Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -2006,11 +2060,11 @@ private fun AiScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Сервер Gemini подключён", color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+                Text(strings.aiServerConnected, color = Emerald, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
                 TextButton(onClick = { showServerSettings = !showServerSettings }) {
                     Icon(Icons.Default.Settings, null, tint = TextMuted, modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(4.dp))
-                    Text(if (showServerSettings) "Скрыть" else "Настройки сервера", color = TextMuted, fontSize = 11.sp)
+                    Text(if (showServerSettings) strings.aiHide else strings.aiServerSettings, color = TextMuted, fontSize = 11.sp)
                 }
             }
             if (showServerSettings) {
@@ -2042,7 +2096,7 @@ private fun AiScreen(
                     enabled = !busy,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
-                ) { Text("Проверить связь с Worker", color = Cyan, fontSize = 12.sp) }
+                ) { Text(strings.aiCheckWorker, color = Cyan, fontSize = 12.sp) }
             }
             Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 quickPrompts.forEach { qp ->
@@ -2052,7 +2106,7 @@ private fun AiScreen(
             OutlinedTextField(
                 value = prompt,
                 onValueChange = { prompt = it },
-                label = { Text("Вопрос мастера") },
+                label = { Text(strings.aiPromptLabel) },
                 modifier = Modifier.fillMaxWidth(),
                 minLines = 3
             )
@@ -2063,7 +2117,7 @@ private fun AiScreen(
                         busy = true
                         scope.launch {
                             answer = try {
-                                GeminiGateway.ask(endpoint, prompt)
+                                GeminiGateway.ask(endpoint, prompt, lang = lang.code)
                             } catch (e: Exception) {
                                 "Ошибка: ${e.message}"
                             }
@@ -2080,7 +2134,7 @@ private fun AiScreen(
                 if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp, color = Obsidian)
                 else Icon(Icons.AutoMirrored.Filled.Send, null, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Отправить запрос", fontWeight = FontWeight.Bold)
+                Text(strings.aiSendBtn, fontWeight = FontWeight.Bold)
             }
             Card(
                 colors = CardDefaults.cardColors(containerColor = CardGlass),
@@ -2089,7 +2143,7 @@ private fun AiScreen(
                 Column(Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(answer, color = Color.White, fontSize = 14.sp, lineHeight = 20.sp)
                     Row(horizontalArrangement = Arrangement.End, modifier = Modifier.fillMaxWidth()) {
-                        TextButton(onClick = { copyToClipboard(context, "USTAKA Gemini", answer) }) {
+                        TextButton(onClick = { copyToClipboard(context, "Instro PRO AI", answer) }) {
                             Text("Копировать", color = Cyan)
                         }
                     }

@@ -57,7 +57,7 @@ private val EstMuted = Color(0xFF94A3B8)
 private val EstHairline = Color(0x26FFFFFF)
 
 @Composable
-fun EstimateTab(onSave: (String, String) -> Unit) {
+fun EstimateTab(onSave: (String, String) -> Unit, strings: UiStrings = AppStrings.get(AppLang.RU)) {
     val context = LocalContext.current
     var nextId by remember { mutableLongStateOf(3L) }
     val items = remember {
@@ -70,7 +70,7 @@ fun EstimateTab(onSave: (String, String) -> Unit) {
     var clientName by remember { mutableStateOf("") }
     var clientPhone by remember { mutableStateOf("") }
     var objectAddress by remember { mutableStateOf("") }
-    var masterName by remember { mutableStateOf("USTAKA PRO") }
+    var masterName by remember { mutableStateOf("Instro PRO") }
     var currency by remember { mutableStateOf("сум") }
     var discountInput by remember { mutableStateOf("0") }
     var warrantyNote by remember { mutableStateOf("Гарантия на выполненную работу — 3 месяца (при соблюдении правил эксплуатации).") }
@@ -301,7 +301,8 @@ fun EstimateTab(onSave: (String, String) -> Unit) {
                                 currency = currency,
                                 discountPercent = discount,
                                 warrantyNote = warrantyNote,
-                                items = items.toList()
+                                items = items.toList(),
+                                strings = strings
                             )
                             onSave("Смета", "${clientName.ifBlank { "Клиент" }}: ${items.size} поз., итого ${EstimateCalc.formatMoney(summary.total, currency)}")
                         } catch (e: Exception) {
