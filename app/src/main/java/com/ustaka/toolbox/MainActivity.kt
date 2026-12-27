@@ -945,18 +945,10 @@ private fun UpdateSettingsSheet(
                     fontWeight = FontWeight.SemiBold
                 )
                 TextButton(onClick = { showRepoSettings = !showRepoSettings }) {
-                    Text(if (showRepoSettings) strings.repoToggleHide else strings.repoToggleShow, color = TextMuted, fontSize = 11.sp)
+                    Text(if (showRepoSettings) strings.repoToggleHide else "Токен", color = TextMuted, fontSize = 11.sp)
                 }
             }
             if (showRepoSettings) {
-                OutlinedTextField(
-                    value = repoDraft,
-                    onValueChange = { repoDraft = it },
-                    label = { Text("GitHub repo (owner/name)") },
-                    placeholder = { Text("gpishka3-blip/instr-ustaka-") },
-                    singleLine = true,
-                    modifier = Modifier.fillMaxWidth()
-                )
                 OutlinedTextField(
                     value = tokenDraft,
                     onValueChange = { tokenDraft = it },
