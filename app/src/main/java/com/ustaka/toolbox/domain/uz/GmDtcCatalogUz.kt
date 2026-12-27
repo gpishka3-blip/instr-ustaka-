@@ -127,4 +127,16 @@ object GmDtcCatalogUz {
 
     fun describe(code: String): String =
         descriptions[code.uppercase()] ?: "Umumiy/zavod xato kodi. «AI dan söraş» tugmasini bosing."
+
+    fun isKnown(code: String): Boolean = descriptions.containsKey(code.uppercase())
+
+    fun allEntries(): List<Pair<String, String>> = descriptions.entries.map { it.key to it.value }
+
+    fun search(query: String): List<Pair<String, String>> {
+        val q = query.trim().lowercase()
+        if (q.isEmpty()) return allEntries()
+        return descriptions.entries
+            .filter { it.key.lowercase().contains(q) || it.value.lowercase().contains(q) }
+            .map { it.key to it.value }
+    }
 }
